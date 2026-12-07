@@ -753,7 +753,7 @@ class MainActivity : ComponentActivity() {
         }
 
         noteSlotBar.setOnAddSlotListener {
-            createNoteInNewSlot()
+            showAddToNewSlotMenu()
         }
 
         noteSlotBar.setOnSlotReorderListener { from, to ->
@@ -897,7 +897,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun createNewNote() {
+    private fun createNewNote(inNewSlot: Boolean = false) {
         val input = EditText(this)
         val defaultName = NoteUtils.newNoteName()
         input.setText(defaultName)
@@ -933,6 +933,11 @@ class MainActivity : ComponentActivity() {
 
                 startEditingNewNote(note)
                 refreshNotes()
+
+                // refreshNotes() lists new objects; keep currentNote pointing at the listed one.
+                allNotes.find { it.id == note.id }?.let { currentNote = it }
+
+                if (inNewSlot) placeInNewSlot(note.id)
             }
         }
 
@@ -956,46 +961,78 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The "+" after the last slot: creates a note right away with a default name
-     * (rename it by tapping its name) and puts it in a new slot at the end.
+     * The "+" after the last slot: lists the notes that are not in a slot; the one tapped
+     * goes into a new slot at the end and opens. With no such note, it asks for a name and
+     * creates a new note in the new slot instead.
      */
-    private fun createNoteInNewSlot() {
+    private fun showAddToNewSlotMenu() {
+        hideKeyboard()
+
         lifecycleScope.launch {
             saveCurrentNoteNow()
+            refreshNotes()
 
-            var note: Note? = null
-            val baseName = NoteUtils.newNoteName().removeSuffix(".txt")
-            for (attempt in 0 until 20) {
-                val name = if (attempt == 0) "$baseName.txt" else "$baseName-${attempt + 1}.txt"
-                note = noteManager.createNote(name)
-                if (note != null) break
-            }
-
-            if (note == null) {
-                toast(getString(R.string.could_not_create_note))
+            val candidates = allNotes.drop(slotCount())
+            if (candidates.isEmpty()) {
+                createNewNote(inNewSlot = true)
                 return@launch
             }
 
-            startEditingNewNote(note)
+            val dialog = AlertDialog.Builder(this@MainActivity)
+                .setTitle(getString(R.string.add_to_new_slot))
+                .setItems(candidates.map { it.displayName }.toTypedArray()) { _, which ->
+                    lifecycleScope.launch {
+                        val note = candidates[which]
+                        openNote(note)
+                        placeInNewSlot(note.id)
+                    }
+                }
+                .setNeutralButton(getString(R.string.new_note)) { _, _ ->
+                    createNewNote(inNewSlot = true)
+                }
+                .setNegativeButton(getString(R.string.cancel), null)
+                .create()
 
-            refreshNotes()
+            dialog.show()
 
-            val slots = slotCount()
-            val notes = allNotes.toMutableList()
-            val index = notes.indexOfFirst { it.id == note.id }
+            dialog.window?.setGravity(Gravity.BOTTOM)
+            dialog.window?.setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            dialog.window?.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            )
 
-            if (index != -1) {
-                val created = notes.removeAt(index)
-                notes.add(slots.coerceAtMost(notes.size), created)
-                currentNote = created
+            // Same height limit as the Notes menu.
+            val listView = dialog.listView
+            val maxHeight = (resources.displayMetrics.heightPixels * 0.40).toInt()
+            listView?.post {
+                if (listView.height > maxHeight) {
+                    val lp = listView.layoutParams
+                    if (lp != null) {
+                        lp.height = maxHeight
+                        listView.layoutParams = lp
+                        listView.requestLayout()
+                    }
+                }
             }
+        }
+    }
 
-            allNotes = notes
+    /** Puts the note with [noteId] into a new slot after the last one, if it is not in a slot yet. */
+    private fun placeInNewSlot(noteId: String) {
+        val slots = slotCount()
+        val index = allNotes.indexOfFirst { it.id == noteId }
+
+        if (index >= slots) {
+            moveNote(index, slots)
             setSlotCount(slots + 1)
             saveNoteOrder()
-            updateSlotBar()
-            noteSlotBar.scrollToEnd()
         }
+
+        updateSlotBar()
+        noteSlotBar.scrollToEnd()
     }
 
     /** Moves the note at [from] to [to] in [allNotes] and saves the order. */
@@ -1090,7 +1127,7 @@ class MainActivity : ComponentActivity() {
         )
 
         if (inSlots) {
-            options.add(getString(R.string.remove_from_slots) to { removeNoteFromSlots(note) })
+            options.add(getString(R.string.unassign_from_slot) to { removeNoteFromSlots(note) })
         }
 
         options.add(getString(R.string.delete) to { deleteNote(note) })
@@ -2090,27 +2127,17 @@ class MainActivity : ComponentActivity() {
         }
 
         val topInset = (height * percent / 100f).toInt()
-
-        if (noteTitle.visibility == View.VISIBLE) {
-            noteTitle.setPadding(basePadding, topInset, basePadding, dp(4))
-            editText.setPadding(basePadding, dp(4), basePadding, basePadding)
-        } else {
-            editText.setPadding(basePadding, topInset, basePadding, basePadding)
-        }
+        editText.setPadding(basePadding, topInset, basePadding, basePadding)
     }
 
-    /** Shows the current note's name above the text when enabled in settings. */
+    /** Shows the current note's name in the fixed top bar when enabled in settings. */
     private fun updateNoteTitle() {
         val note = currentNote
         val show = noteManager.showNoteTitle && note != null
 
         noteTitle.text = note?.displayName ?: ""
 
-        val visibility = if (show) View.VISIBLE else View.GONE
-        if (noteTitle.visibility != visibility) {
-            noteTitle.visibility = visibility
-            applyTopInset()
-        }
+        noteTitle.visibility = if (show) View.VISIBLE else View.GONE
     }
 
     private fun applyScrollerSize() {

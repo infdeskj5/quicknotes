@@ -70,7 +70,8 @@
     <string name="assign_to_slot">Assign to slot</string>
     <string name="new_slot">New slot</string>
     <string name="add_slot">Add note in a new slot</string>
-    <string name="remove_from_slots">Remove from slots</string>
+    <string name="unassign_from_slot">Unassign from slot</string>
+    <string name="add_to_new_slot">Add to new slot</string>
     <string name="enabled">Enabled</string>
     <string name="disabled">Disabled</string>
     <string name="slot_color">Slot color</string>

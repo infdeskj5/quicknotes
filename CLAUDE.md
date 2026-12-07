@@ -11,7 +11,7 @@ QuickNotes is a minimal Android note-taking app (package `com.infdesk5.quicknote
 Every UI change must respect these:
 
 1. **Dark theme** everywhere.
-2. **Controls at the bottom of the screen.** Toolbar, slot bar and dialogs (`Gravity.BOTTOM`) stay reachable with a thumb in portrait. Don't add controls that require reaching the top.
+2. **Controls at the bottom of the screen.** Toolbar, slot bar and dialogs (`Gravity.BOTTOM`) stay reachable with a thumb in portrait. Don't add controls that require reaching the top. The one deliberate exception is the fixed note-name bar, which is mainly for display.
 3. **Fast to use.** Reaching a note or an option should take as few taps as possible. Prefer one-tap actions with sensible defaults (rename afterwards) over confirmation or naming dialogs.
 
 ## Commands
@@ -32,7 +32,7 @@ On Windows use `gradlew.bat`. There are no tests in the repo (no `src/test` or `
 - **Autosave**: a `TextWatcher` debounces saves with `AUTOSAVE_DELAY_MS` (700 ms) through `saveJob` on `lifecycleScope`. The activity also saves in `onPause`/`onStop`. `isProgrammaticTextChange` and `isLoading` guard against treating programmatic `setText` as a user edit. Keep these guards in place when you set editor text.
 - **Undo/redo**: `UndoRedoManager` is edit-based, not snapshot-based. The text watcher records each change as (start, removed, inserted, selection before), and edits merge desktop-style: per word, consecutive backspaces, and keyboard rewrites of the word being composed. A paste, a new line, a selection replace or a cursor move starts a new step. `applyUndoRedoChange()` replaces only the changed range, restores the cursor/selection and scrolls it into view. Any programmatic text change must set `isProgrammaticTextChange` (or use `setTextWithoutWatcher` plus `undoRedo.clear()`), or the undo history goes out of sync.
 - **Settings menu**: `buildSettingsItems()` returns a list of `SettingsItem`(label, `opensPicker`, action). Add or reorder entries there; nothing depends on positions.
-- **Note name header**: `note_title` above the editor, shown when `NoteManager.showNoteTitle` is on (the default). Tapping it renames the note. `applyTopInset()` puts the top inset on the title when it is visible.
+- **Note name bar**: `note_title` is a fixed bar above the scroll view, so it doesn't scroll with the text. It is shown when `NoteManager.showNoteTitle` is on (the default). Tapping it renames the note.
 - **Launcher shortcuts** open a specific note through the `extra_note_id` intent extra, handled in `onCreate`/`onNewIntent`.
 
 ### `helpers/` is currently unused
@@ -50,7 +50,7 @@ On Windows use `gradlew.bat`. There are no tests in the repo (no `src/test` or `
 ### Note identity and slot ordering
 - `model/Note.id` depends on the backend: the file name without its extension for local notes, the full file name for external ones. Renames change the id, so code that keys on `id` (metadata, `lastNoteId`, shortcuts) needs updating on rename.
 - `model/NoteMetadata` is stored as JSON in prefs (`note_metadata`). It records the user's note order, per-note slot color, and `slotCount`. `MainActivity.refreshNotes()` merges the repo listing with the metadata order, appending notes the metadata doesn't know about. `saveNoteOrder()` rewrites the metadata from `allNotes`.
-- **Slots** are the first `slotCount()` notes of `allNotes`, where `slotCount()` is `metadata.slotCount` clamped to the number of notes. There is no maximum. The "+" at the end of `ui/NoteSlotBar` (`createNoteInNewSlot`) creates a note with a default name and grows the count. Assign, remove-from-slots and delete adjust the count through `setSlotCount()` and then `saveNoteOrder()`. Notes past the slots are reachable only through the Notes menu. `NoteSlotBar` supports tap to open and drag to reorder through listener callbacks.
+- **Slots** are the first `slotCount()` notes of `allNotes`, where `slotCount()` is `metadata.slotCount` clamped to the number of notes. There is no maximum. The "+" at the end of `ui/NoteSlotBar` (`showAddToNewSlotMenu`) lists the notes outside the slots; the one tapped opens in a new slot through `placeInNewSlot()`. When every note is already in a slot, or there are no notes, it opens the usual name dialog (`createNewNote(inNewSlot = true)`). Assign, unassign and delete adjust the count through `setSlotCount()` and then `saveNoteOrder()`. Notes past the slots are reachable only through the Notes menu. `NoteSlotBar` supports tap to open and drag to reorder through listener callbacks.
 
 ### Other custom views
 `ObservableScrollView` (scroll callbacks for the editor), `FastScrollController` (draggable fast-scroll thumb), `MaxHeightListView`.
