@@ -102,7 +102,8 @@ class ExternalNoteRepository(
 
             if (success) {
                 note.uri = doc.uri
-                note.name = newName
+                note.name = doc.name ?: newName
+                note.id = note.name
             }
 
             success

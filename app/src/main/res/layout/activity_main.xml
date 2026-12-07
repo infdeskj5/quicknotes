@@ -25,6 +25,24 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <!-- Current note name; tap to rename. -->
+                <TextView
+                    android:id="@+id/note_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="4dp"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone" />
+
                 <EditText
                     android:id="@+id/note_edit"
                     android:layout_width="match_parent"

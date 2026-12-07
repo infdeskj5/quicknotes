@@ -31,6 +31,7 @@ class NoteManager(
         private const val KEY_SEARCH_HIGHLIGHT = "search_highlight"
         private const val KEY_SEARCH_CURRENT_HIGHLIGHT = "search_current_highlight"
         private const val KEY_SHOW_KEYBOARD_ON_OPEN = "show_keyboard_on_open_note"
+        private const val KEY_SHOW_NOTE_TITLE = "show_note_title"
 
         private const val KEY_LAST_NOTE_ID = "last_note_id"
         private const val KEY_SLOT_SCROLL_X = "slot_scroll_x"
@@ -66,6 +67,10 @@ class NoteManager(
     var showKeyboardOnOpenNote: Boolean
         get() = prefs.getBoolean(KEY_SHOW_KEYBOARD_ON_OPEN, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_KEYBOARD_ON_OPEN, value).apply()
+
+    var showNoteTitle: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_NOTE_TITLE, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_NOTE_TITLE, value).apply()
 
     var topInsetPercent: Int
         get() = prefs.getInt(KEY_TOP_INSET_PERCENT, 45)

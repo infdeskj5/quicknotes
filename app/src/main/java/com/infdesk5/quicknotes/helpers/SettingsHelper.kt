@@ -42,7 +42,6 @@ class SettingsHelper(
             activity.getString(R.string.top_height),
             activity.getString(R.string.scroller_size),
             activity.getString(R.string.show_scroller),
-            activity.getString(R.string.max_slots),
             activity.getString(R.string.app_color),
             activity.getString(R.string.search_highlight_color),
             activity.getString(R.string.current_search_color),
@@ -113,23 +112,22 @@ class SettingsHelper(
                 noteManager.showScroller = !noteManager.showScroller
                 applyScrollerVisibility()
             }
-            3 -> showSlotCountDialog()
-            4 -> showColorPicker()
-            5 -> showSearchColorPicker(false)
-            6 -> showSearchColorPicker(true)
-            7 -> {
+            3 -> showColorPicker()
+            4 -> showSearchColorPicker(false)
+            5 -> showSearchColorPicker(true)
+            6 -> {
                 noteManager.keyboardOnSelect = !noteManager.keyboardOnSelect
                 toast(if (noteManager.keyboardOnSelect) "Enabled" else "Disabled")
             }
-            8 -> {
+            7 -> {
                 noteManager.showKeyboardOnOpenNote = !noteManager.showKeyboardOnOpenNote
                 toast(if (noteManager.showKeyboardOnOpenNote) "Enabled" else "Disabled")
             }
-            9 -> toggleStorageMode()
-            10 -> syncNotes()
-            11 -> launchImportPicker()
-            12 -> exportBackup()
-            13 -> launchFolderPicker()
+            8 -> toggleStorageMode()
+            9 -> syncNotes()
+            10 -> launchImportPicker()
+            11 -> exportBackup()
+            12 -> launchFolderPicker()
         }
     }
 
@@ -174,15 +172,6 @@ class SettingsHelper(
         BottomDialogHelper.show(activity, activity.getString(R.string.scroller_size), view, activity.getString(R.string.save)) {
             noteManager.scrollerSizePercent = seekBar.progress + 50
             applyScrollerSize()
-        }
-    }
-
-    private fun showSlotCountDialog() {
-        val counts = arrayOf("1", "2", "3", "4", "5", "6", "7", "8")
-        BottomDialogHelper.showSimple(activity, activity.getString(R.string.max_slots), counts) { which ->
-            noteManager.metadata = noteManager.metadata.copy(slotCount = which + 1)
-            noteManager.saveMetadata()
-            updateSlotBar()
         }
     }
 

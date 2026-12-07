@@ -34,6 +34,7 @@ class NoteSlotBar @JvmOverloads constructor(
     private var appColor: Int = 0xFF1E8E3E.toInt()
     private var onSlotClick: ((Note) -> Unit)? = null
     private var onSlotReorder: ((Int, Int) -> Unit)? = null
+    private var onAddSlot: (() -> Unit)? = null
     private var currentNoteId: String? = null
     private var slotMaxChars: Int = 0
 
@@ -102,6 +103,7 @@ class NoteSlotBar @JvmOverloads constructor(
         this.slotMaxChars = slotMaxChars
 
         populatedCount = notes.take(slotCount).size
+        this.slotCount = populatedCount
 
         rebuildSlots()
     }
@@ -112,6 +114,16 @@ class NoteSlotBar @JvmOverloads constructor(
 
     fun setOnSlotReorderListener(listener: (Int, Int) -> Unit) {
         onSlotReorder = listener
+    }
+
+    /** Called when the "+" button after the last slot is tapped. */
+    fun setOnAddSlotListener(listener: () -> Unit) {
+        onAddSlot = listener
+    }
+
+    /** Scrolls to the far right so the last slot and the "+" button are visible. */
+    fun scrollToEnd() {
+        post { fullScroll(FOCUS_RIGHT) }
     }
 
     private fun rebuildSlots() {
@@ -127,22 +139,18 @@ class NoteSlotBar @JvmOverloads constructor(
         val slotNotes = notes.take(slotCount)
         populatedCount = slotNotes.size
 
-        for (i in 0 until slotCount) {
-            val view = if (i < populatedCount) {
-                createSlotView(slotNotes[i], i)
-            } else {
-                createEmptySlot(i)
-            }
+        for (i in 0 until populatedCount) {
+            val view = createSlotView(slotNotes[i], i)
 
             slotViews[i] = view
             visualOrder.add(i)
 
             container.addView(view)
-
-            if (i < slotCount - 1) {
-                container.addView(createSpacer())
-            }
+            container.addView(createSpacer())
         }
+
+        // Not part of slotViews, so it never takes part in drag reordering.
+        container.addView(createAddButton())
 
         post {
             applyVisualOrder(false)
@@ -226,11 +234,15 @@ class NoteSlotBar @JvmOverloads constructor(
         return textView
     }
 
-    private fun createEmptySlot(index: Int): View = View(context).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(60), dp(36))
+    private fun createAddButton(): View = TextView(context).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(36))
 
-        alpha = 1f
-        translationX = 0f
+        text = "+"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        setTextColor(ContextCompat.getColor(context, android.R.color.white))
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        contentDescription = context.getString(com.infdesk5.quicknotes.R.string.add_slot)
 
         background = GradientDrawable().apply {
             cornerRadius = dp(20).toFloat()
@@ -238,7 +250,7 @@ class NoteSlotBar @JvmOverloads constructor(
             setStroke(dp(1), 0xFF444444.toInt())
         }
 
-        tag = index
+        setOnClickListener { onAddSlot?.invoke() }
     }
 
     private fun setupDragListener() {
