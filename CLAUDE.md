@@ -1,0 +1,47 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+QuickNotes is a minimal Android note-taking app (package `com.infdesk5.quicknotes`), written in Kotlin with plain Android Views (no Compose, no database, no DI). Single module `:app`; AGP 8.5.2, Kotlin 1.9.24, Gradle 8.7, Java 17, minSdk 21 / target+compileSdk 34.
+
+## Commands
+
+```bash
+./gradlew assembleDebug        # APK -> app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug         # install on a connected device/emulator
+./gradlew lint                 # Android lint
+```
+
+On Windows use `gradlew.bat`. There are no tests in the repo (no `src/test` or `src/androidTest`). The only CI is `.github/workflows/android.yml`, a manually triggered (`workflow_dispatch`) job that builds the **debug** APK and attaches it to a GitHub Release. Releases use the debug build; release signing isn't configured.
+
+## Architecture
+
+### MainActivity is the app
+`MainActivity.kt` (~2300 lines) holds almost all UI and behavior: the editor, toolbar, notes menu, settings menu, search (in-note and across notes), color pickers, shortcuts, keyboard handling, scroll/selection restore and autosave. Most feature changes land here.
+
+- **Autosave**: a `TextWatcher` debounces saves with `AUTOSAVE_DELAY_MS` (700 ms) through `saveJob` on `lifecycleScope`. The activity also saves in `onPause`/`onStop`. `isProgrammaticTextChange` and `isLoading` guard against treating programmatic `setText` as a user edit. Keep these guards in place when you set editor text.
+- **Undo/redo**: `UndoRedoManager` gets snapshots from `beforeTextChanged`.
+- **Settings menu is index-based**: `showSettingsMenu()` builds a string array and `handleSettingsItemClick(index)` dispatches on the raw position. The `forceCloseForPicker` check in `showSettingsMenu` also hard-codes positions 12/13/15. Adding or reordering an item means updating all three places together.
+- **Launcher shortcuts** open a specific note through the `extra_note_id` intent extra, handled in `onCreate`/`onNewIntent`.
+
+### `helpers/` is currently unused
+`helpers/` (`SearchHelper`, `SettingsHelper`, `NoteDialogHelper`, `BottomDialogHelper`, `KeyboardHelper`) is an unfinished extraction of MainActivity logic. The classes only reference each other, and MainActivity has its own copies of the same functionality. Editing them has no effect on the running app unless you also wire them into MainActivity.
+
+### Storage
+- `storage/NoteRepository` is a suspend interface with two implementations:
+  - `LocalNoteRepository`: files in `context.filesDir/quicknotes/`. This is the **default** mode.
+  - `ExternalNoteRepository`: a user-picked folder through the Storage Access Framework (`DocumentFile` tree URI, persisted permission).
+- `storage/NoteManager` is the central facade. It owns both repos and routes calls to `activeRepository` based on `storageMode` (`LOCAL`/`EXTERNAL`). It also holds **all SharedPreferences-backed settings** as properties (colors, sizes, toggles, last note/scroll/selection), so a new persisted setting goes here as a `KEY_*` constant plus a property. It also implements:
+  - `syncNotes()`: two-way sync between local and external, matched by file name, with last-modified wins.
+  - `exportBackup()`/`importBackup()`/`importBackupFromUri()`: zip backups written to `backups/` inside the external folder. Imports always go into the **local** repo.
+- Only `.txt` and `.md` files count as notes. A name entered without an extension gets `.txt`.
+
+### Note identity and slot ordering
+- `model/Note.id` depends on the backend: the file name without its extension for local notes, the full file name for external ones. Renames change the id, so code that keys on `id` (metadata, `lastNoteId`, shortcuts) needs updating on rename.
+- `model/NoteMetadata` is stored as JSON in prefs (`note_metadata`). It records the user's note order, per-note slot color, and `slotCount`. `MainActivity.refreshNotes()` merges the repo listing with the metadata order, appending notes the metadata doesn't know about. `saveNoteOrder()` rewrites the metadata from `allNotes`.
+- `ui/NoteSlotBar` is the custom horizontal "slots" view across the top. It shows the first `slotCount` notes in `allNotes` order and supports tap to open and drag to reorder through listener callbacks.
+
+### Other custom views
+`ObservableScrollView` (scroll callbacks for the editor), `FastScrollController` (draggable fast-scroll thumb), `MaxHeightListView`.
