@@ -186,17 +186,17 @@ class MainActivity : ComponentActivity() {
                     noteManager.setTreeUri(uri)
     
                     if (granted) {
-                        if (pendingSyncAfterFolder) {
-                            pendingSyncAfterFolder = false
-                            syncNotes()
-                        } else if (pendingExternalStorageSwitch) {
+                        pendingSyncAfterFolder = false
+
+                        if (pendingExternalStorageSwitch) {
                             noteManager.storageMode = StorageMode.EXTERNAL
                             refreshNotes()
                             openLastNote()
                             updateToolbarButtons()
-                        } else {
-                            refreshNotes()
                         }
+
+                        // Sync right away, so there is no need to open Settings again for it.
+                        syncNotes()
                     } else {
                         toast(getString(R.string.save_failed_choose_folder))
                     }
@@ -1930,11 +1930,38 @@ class MainActivity : ComponentActivity() {
     
         lifecycleScope.launch {
             toast("Syncing...")
-    
+
+            // Sync works on the files: write pending edits first so they take part.
+            saveJob?.cancel()
+            saveCurrentNoteNow()
+
             val result = noteManager.syncNotes()
             toast(getString(R.string.sync_complete, result.copied, result.updated))
-    
+
             refreshNotes()
+            reloadCurrentNoteIfChangedOnDisk()
+        }
+    }
+
+    /**
+     * After a sync the open note's file may hold a newer version from the other storage.
+     * Show it, unless the editor has edits that are not saved yet.
+     */
+    private suspend fun reloadCurrentNoteIfChangedOnDisk() {
+        val note = currentNote ?: return
+        if (editText.text.toString() != lastSavedText) return
+
+        val text = withContext(Dispatchers.IO) { noteManager.readNote(note) } ?: return
+        if (text == lastSavedText) return
+
+        val selection = editText.selectionEnd.coerceIn(0, text.length)
+        setTextWithoutWatcher(text)
+        undoRedo.clear()
+        lastSavedText = text
+
+        try {
+            editText.setSelection(selection)
+        } catch (_: Exception) {
         }
     }
 
