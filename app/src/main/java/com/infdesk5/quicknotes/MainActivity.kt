@@ -127,6 +127,8 @@ class MainActivity : ComponentActivity() {
     private var lastNoteScrollHeight = 0
 
     private val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+        // The window size of a floating window changes freely: keep the first line near the bars.
+        if (isInFloatingWindow()) applyTopInset()
         scrollToEndIfRequested()
         keepCursorVisibleOnShrink()
         updateFastScroller()
@@ -2130,9 +2132,33 @@ class MainActivity : ComponentActivity() {
             resources.displayMetrics.heightPixels
         }
 
-        val topInset = (height * percent / 100f).toInt()
-        // Extra room under the last line so the cursor sits a little above the bottom bars.
-        editText.setPadding(basePadding, topInset, basePadding, dp(CURSOR_BOTTOM_GAP_DP))
+        var topInset = (height * percent / 100f).toInt()
+        val bottomGap = dp(CURSOR_BOTTOM_GAP_DP)
+
+        // In a floating/split window the keyboard usually does not shrink the window, so the
+        // first line would stay at the "Top height" position, well above the bottom bars.
+        // Push it down so it sits the same small gap above the bars as in full screen.
+        if (isInFloatingWindow() && noteScroll.height > 0) {
+            val firstLineAtBottom = noteScroll.height - editText.lineHeight - bottomGap
+            topInset = maxOf(topInset, firstLineAtBottom)
+        }
+
+        if (
+            editText.paddingTop != topInset ||
+            editText.paddingBottom != bottomGap ||
+            editText.paddingLeft != basePadding
+        ) {
+            // Extra room under the last line so the cursor sits a little above the bottom bars.
+            editText.setPadding(basePadding, topInset, basePadding, bottomGap)
+        }
+    }
+
+    private fun isInFloatingWindow(): Boolean =
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N && isInMultiWindowMode
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        rootLayout.post { applyTopInset() }
     }
 
     /**
