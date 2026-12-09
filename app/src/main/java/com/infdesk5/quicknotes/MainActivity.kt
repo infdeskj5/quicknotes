@@ -60,7 +60,6 @@ class MainActivity : ComponentActivity() {
         private const val AUTOSAVE_DELAY_MS = 700L
         private const val SCROLL_TO_END_TIMEOUT_MS = 1200L
         private const val MAX_TOP_INSET_PERCENT = 90
-        private const val CURSOR_BOTTOM_GAP_DP = 40
         private const val EXTRA_NOTE_ID = "extra_note_id"
     }
 
@@ -124,13 +123,8 @@ class MainActivity : ComponentActivity() {
 
     private val undoRedo = UndoRedoManager()
 
-    private var lastNoteScrollHeight = 0
-
     private val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
-        // The window size of a floating window changes freely: keep the first line near the bars.
-        if (isInFloatingWindow()) applyTopInset()
         scrollToEndIfRequested()
-        keepCursorVisibleOnShrink()
         updateFastScroller()
     }
 
@@ -2132,53 +2126,8 @@ class MainActivity : ComponentActivity() {
             resources.displayMetrics.heightPixels
         }
 
-        var topInset = (height * percent / 100f).toInt()
-        val bottomGap = dp(CURSOR_BOTTOM_GAP_DP)
-
-        // In a floating/split window the keyboard usually does not shrink the window, so the
-        // first line would stay at the "Top height" position, well above the bottom bars.
-        // Push it down so it sits the same small gap above the bars as in full screen.
-        if (isInFloatingWindow() && noteScroll.height > 0) {
-            val firstLineAtBottom = noteScroll.height - editText.lineHeight - bottomGap
-            topInset = maxOf(topInset, firstLineAtBottom)
-        }
-
-        if (
-            editText.paddingTop != topInset ||
-            editText.paddingBottom != bottomGap ||
-            editText.paddingLeft != basePadding
-        ) {
-            // Extra room under the last line so the cursor sits a little above the bottom bars.
-            editText.setPadding(basePadding, topInset, basePadding, bottomGap)
-        }
-    }
-
-    private fun isInFloatingWindow(): Boolean =
-        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N && isInMultiWindowMode
-
-    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
-        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
-        rootLayout.post { applyTopInset() }
-    }
-
-    /**
-     * When the note area shrinks (the keyboard opened), scroll the cursor back into view.
-     * The keyboard often finishes resizing the window after the cursor was first scrolled
-     * into view, which left it hidden behind the slot bar and toolbar.
-     */
-    private fun keepCursorVisibleOnShrink() {
-        val height = noteScroll.height
-        val shrank = height in 1 until lastNoteScrollHeight
-        lastNoteScrollHeight = height
-
-        if (!shrank) return
-        if (currentNote == null || !editText.hasFocus()) return
-        if (searchBar.visibility == View.VISIBLE || isTextSelectionActionMode) return
-        if (System.currentTimeMillis() < scrollToEndUntil) return
-
-        val start = editText.selectionStart
-        val end = editText.selectionEnd
-        noteScroll.post { bringSelectionIntoView(start, end, dp(CURSOR_BOTTOM_GAP_DP)) }
+        val topInset = (height * percent / 100f).toInt()
+        editText.setPadding(basePadding, topInset, basePadding, basePadding)
     }
 
     /** Shows the current note's name in the fixed top bar when enabled in settings. */
@@ -2314,11 +2263,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Scrolls the note so the given selection is visible, keeping some context around it. */
-    private fun bringSelectionIntoView(
-        selectionStart: Int,
-        selectionEnd: Int,
-        margin: Int = editText.lineHeight * 2
-    ) {
+    private fun bringSelectionIntoView(selectionStart: Int, selectionEnd: Int) {
         val layout = editText.layout ?: return
         val length = editText.text.length
 
@@ -2331,6 +2276,7 @@ class MainActivity : ComponentActivity() {
 
         val visibleTop = noteScroll.scrollY
         val visibleHeight = noteScroll.height
+        val margin = editText.lineHeight * 2
 
         val target = when {
             top < visibleTop + margin -> top - margin
@@ -2435,13 +2381,9 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {
             }
 
-            if (editText.text.length == 0) {
-                scrollToEndUntil = 0L
-                scrollToEndWhenKeyboardVisible = false
-                noteScroll.scrollTo(0, 0)
-            } else {
-                requestScrollToEnd()
-            }
+            // Same as opening a note: keep the end of the note (for a new note, the empty
+            // first line with the hint) just above the bottom bars while the keyboard opens.
+            requestScrollToEnd()
 
             requestNoteKeyboard()
         }

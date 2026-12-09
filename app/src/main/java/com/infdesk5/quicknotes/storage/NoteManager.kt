@@ -85,7 +85,7 @@ class NoteManager(
         set(value) = prefs.edit().putBoolean(KEY_SHOW_SCROLLER, value).apply()
 
     var keyboardOnSelect: Boolean
-        get() = prefs.getBoolean(KEY_KEYBOARD_ON_SELECT, false)
+        get() = prefs.getBoolean(KEY_KEYBOARD_ON_SELECT, true)
         set(value) = prefs.edit().putBoolean(KEY_KEYBOARD_ON_SELECT, value).apply()
 
     var closeSettingsOnSelect: Boolean
