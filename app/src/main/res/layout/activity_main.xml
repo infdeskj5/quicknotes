@@ -10,6 +10,26 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
+        <!-- Fixed top bar with the current note name; tap to rename. -->
+        <TextView
+            android:id="@+id/note_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:background="@color/surface"
+            android:elevation="4dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone" />
+
         <com.infdesk5.quicknotes.ObservableScrollView
             android:id="@+id/note_scroll"
             android:layout_width="match_parent"

@@ -48,7 +48,7 @@
     <string name="scroller_size">Scroller size</string>
     <string name="scroller_size_value">%1$d%%</string>
     <string name="show_scroller">Show right scroller</string>
-    <string name="max_slots">Max slots</string>
+    <string name="show_note_title">Show note name at top</string>
 
     <string name="storage_mode">Storage: %1$s</string>
     <string name="storage_local">Local</string>
@@ -68,6 +68,12 @@
     <string name="current_search_color">Current search color</string>
 
     <string name="assign_to_slot">Assign to slot</string>
+    <string name="new_slot">New slot</string>
+    <string name="add_slot">Add note in a new slot</string>
+    <string name="unassign_from_slot">Unassign from slot</string>
+    <string name="add_to_new_slot">Add to new slot</string>
+    <string name="enabled">Enabled</string>
+    <string name="disabled">Disabled</string>
     <string name="slot_color">Slot color</string>
 
     <string name="no_search_results">No results found</string>

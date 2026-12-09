@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var noteManager: NoteManager
     private lateinit var rootLayout: View
     private lateinit var editText: EditText
+    private lateinit var noteTitle: TextView
     private lateinit var noteScroll: ObservableScrollView
     private lateinit var noteSlotBar: NoteSlotBar
     private lateinit var searchBar: LinearLayout
@@ -128,13 +129,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private val textWatcher = object : TextWatcher {
+        private var pendingRemoved = ""
+        private var pendingSelectionStart = 0
+        private var pendingSelectionEnd = 0
+
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
-            if (!isProgrammaticTextChange && !isLoading) {
-                undoRedo.beforeUserTextChanged(s?.toString() ?: "", count, after)
-            }
+            if (isProgrammaticTextChange || isLoading || s == null) return
+
+            pendingRemoved = s.subSequence(start, start + count).toString()
+            pendingSelectionStart = editText.selectionStart
+            pendingSelectionEnd = editText.selectionEnd
         }
 
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            if (isProgrammaticTextChange || isLoading || s == null) return
+
+            undoRedo.record(
+                start = start,
+                removed = pendingRemoved,
+                inserted = s.subSequence(start, start + count).toString(),
+                selectionStart = pendingSelectionStart,
+                selectionEnd = pendingSelectionEnd
+            )
+        }
 
         override fun afterTextChanged(s: Editable?) {
             if (!isProgrammaticTextChange && !isLoading) scheduleSave()
@@ -169,17 +186,17 @@ class MainActivity : ComponentActivity() {
                     noteManager.setTreeUri(uri)
     
                     if (granted) {
-                        if (pendingSyncAfterFolder) {
-                            pendingSyncAfterFolder = false
-                            syncNotes()
-                        } else if (pendingExternalStorageSwitch) {
+                        pendingSyncAfterFolder = false
+
+                        if (pendingExternalStorageSwitch) {
                             noteManager.storageMode = StorageMode.EXTERNAL
                             refreshNotes()
                             openLastNote()
                             updateToolbarButtons()
-                        } else {
-                            refreshNotes()
                         }
+
+                        // Sync right away, so there is no need to open Settings again for it.
+                        syncNotes()
                     } else {
                         toast(getString(R.string.save_failed_choose_folder))
                     }
@@ -203,6 +220,8 @@ class MainActivity : ComponentActivity() {
         rootLayout = findViewById(R.id.root_layout)
         noteScroll = findViewById(R.id.note_scroll)
         editText = findViewById(R.id.note_edit)
+        noteTitle = findViewById(R.id.note_title)
+        noteTitle.setOnClickListener { currentNote?.let { renameNote(it) } }
         noteSlotBar = findViewById(R.id.note_slot_bar)
         searchBar = findViewById(R.id.search_bar)
         searchInput = findViewById(R.id.search_input)
@@ -467,49 +486,81 @@ class MainActivity : ComponentActivity() {
 
     // ===== SETTINGS BOTTOM MENU =====
 
+    private class SettingsItem(
+        val label: () -> String,
+        /** Opens a system picker: close Settings first so dialogs do not stack behind it. */
+        val opensPicker: Boolean = false,
+        val action: () -> Unit
+    )
+
+    private fun toggleLabel(label: String, enabled: Boolean): String =
+        "$label: " + getString(if (enabled) R.string.enabled else R.string.disabled)
+
+    private fun buildSettingsItems(): List<SettingsItem> = listOf(
+        SettingsItem({ toggleLabel(getString(R.string.show_note_title), noteManager.showNoteTitle) }) {
+            noteManager.showNoteTitle = !noteManager.showNoteTitle
+            updateNoteTitle()
+        },
+        SettingsItem({ getString(R.string.top_height) }) { showTopHeightDialog() },
+        SettingsItem({ getString(R.string.scroller_size) }) { showScrollerSizeDialog() },
+        SettingsItem({ toggleLabel(getString(R.string.show_scroller), noteManager.showScroller) }) {
+            noteManager.showScroller = !noteManager.showScroller
+            applyScrollerVisibility()
+        },
+        SettingsItem({ toggleLabel(getString(R.string.close_settings_on_select), noteManager.closeSettingsOnSelect) }) {
+            noteManager.closeSettingsOnSelect = !noteManager.closeSettingsOnSelect
+            toast(toggleLabel(getString(R.string.close_settings_on_select), noteManager.closeSettingsOnSelect))
+        },
+        SettingsItem({ getString(R.string.slot_length) }) { showSlotLengthDialog() },
+        SettingsItem({ getString(R.string.app_color) }) { showColorPicker() },
+        SettingsItem({ getString(R.string.search_highlight_color) }) { showSearchColorPicker(false) },
+        SettingsItem({ getString(R.string.current_search_color) }) { showSearchColorPicker(true) },
+        SettingsItem({ toggleLabel(getString(R.string.keyboard_on_select), noteManager.keyboardOnSelect) }) {
+            noteManager.keyboardOnSelect = !noteManager.keyboardOnSelect
+            toast(toggleLabel(getString(R.string.keyboard_on_select), noteManager.keyboardOnSelect))
+        },
+        SettingsItem({ toggleLabel(getString(R.string.show_keyboard_on_open), noteManager.showKeyboardOnOpenNote) }) {
+            noteManager.showKeyboardOnOpenNote = !noteManager.showKeyboardOnOpenNote
+            toast(toggleLabel(getString(R.string.show_keyboard_on_open), noteManager.showKeyboardOnOpenNote))
+        },
+        SettingsItem({
+            getString(
+                R.string.storage_mode,
+                if (noteManager.storageMode == StorageMode.LOCAL) {
+                    getString(R.string.storage_local)
+                } else {
+                    getString(R.string.storage_external)
+                }
+            )
+        }) { toggleStorageMode() },
+        SettingsItem({ getString(R.string.sync_notes) }, opensPicker = true) { syncNotes() },
+        SettingsItem({ getString(R.string.import_backup) }, opensPicker = true) {
+            importBackupLauncher.launch(arrayOf("application/zip"))
+        },
+        SettingsItem({ getString(R.string.export_backup) }) { exportBackup() },
+        SettingsItem({ getString(R.string.choose_folder) }, opensPicker = true) {
+            pickFolderLauncher.launch(null)
+        }
+    )
+
     private fun showSettingsMenu() {
         hideKeyboard()
-    
-        fun buildItems(): Array<String> {
-            return arrayOf(
-                getString(R.string.top_height),
-                getString(R.string.scroller_size),
-                getString(R.string.show_scroller),
-                getString(R.string.close_settings_on_select),
-                getString(R.string.max_slots),
-                getString(R.string.slot_length),
-                getString(R.string.app_color),
-                getString(R.string.search_highlight_color),
-                getString(R.string.current_search_color),
-                getString(R.string.keyboard_on_select),
-                getString(R.string.show_keyboard_on_open),
-                getString(
-                    R.string.storage_mode,
-                    if (noteManager.storageMode == StorageMode.LOCAL) {
-                        getString(R.string.storage_local)
-                    } else {
-                        getString(R.string.storage_external)
-                    }
-                ),
-                getString(R.string.sync_notes),
-                getString(R.string.import_backup),
-                getString(R.string.export_backup),
-                getString(R.string.choose_folder)
-            )
-        }
-    
+
+        val items = buildSettingsItems()
+        fun labels(): Array<String> = items.map { it.label() }.toTypedArray()
+
         val builder = AlertDialog.Builder(this)
             .setTitle(getString(R.string.settings))
-            .setItems(buildItems()) { _, _ ->
+            .setItems(labels()) { _, _ ->
                 // Intentionally empty.
                 // We replace the ListView click listener below so we can control
                 // whether the Settings popup closes or stays open.
             }
             .setNegativeButton(getString(R.string.cancel), null)
-    
+
         val dialog = builder.create()
         dialog.show()
-    
+
         dialog.window?.setGravity(Gravity.BOTTOM)
         dialog.window?.setLayout(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -518,34 +569,31 @@ class MainActivity : ComponentActivity() {
         dialog.window?.setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
         )
-    
+
         val listView = dialog.listView
-    
+
         listView?.setOnItemClickListener { _, _, position, _ ->
-            // These items open system pickers or external UI.
-            // Close Settings first so the app does not leave dialogs stacked behind the picker.
-            val forceCloseForPicker = position == 12 || position == 13 || position == 15
-    
-            if (forceCloseForPicker) {
+            val item = items.getOrNull(position) ?: return@setOnItemClickListener
+
+            if (item.opensPicker) {
                 dialog.dismiss()
             }
-    
-            handleSettingsItemClick(position)
-    
-            if (!forceCloseForPicker) {
+
+            item.action()
+
+            if (!item.opensPicker) {
                 if (noteManager.closeSettingsOnSelect) {
                     dialog.dismiss()
                 } else {
-                    // Refresh labels safely.
-                    // This is mainly for the Storage: Local/External label.
+                    // Refresh labels so toggles and the storage mode show their new state.
                     listView.post {
                         try {
                             @Suppress("UNCHECKED_CAST")
                             val adapter = listView.adapter as? android.widget.ArrayAdapter<String>
-    
+
                             if (adapter != null) {
                                 adapter.clear()
-                                adapter.addAll(*buildItems())
+                                adapter.addAll(*labels())
                                 adapter.notifyDataSetChanged()
                             }
                         } catch (_: Exception) {
@@ -556,7 +604,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    
+
         // Same height limit as the Notes menu.
         val maxHeight = (resources.displayMetrics.heightPixels * 0.40).toInt()
         listView?.post {
@@ -568,39 +616,6 @@ class MainActivity : ComponentActivity() {
                     listView.requestLayout()
                 }
             }
-        }
-    }
-
-    private fun handleSettingsItemClick(index: Int) {
-        when (index) {
-            0 -> showTopHeightDialog()
-            1 -> showScrollerSizeDialog()
-            2 -> {
-                noteManager.showScroller = !noteManager.showScroller
-                applyScrollerVisibility()
-            }
-            3 -> {
-                noteManager.closeSettingsOnSelect = !noteManager.closeSettingsOnSelect
-                toast(if (noteManager.closeSettingsOnSelect) "Enabled" else "Disabled")
-            }
-            4 -> showSlotCountDialog()
-            5 -> showSlotLengthDialog()
-            6 -> showColorPicker()
-            7 -> showSearchColorPicker(false)
-            8 -> showSearchColorPicker(true)
-            9 -> {
-                noteManager.keyboardOnSelect = !noteManager.keyboardOnSelect
-                toast(if (noteManager.keyboardOnSelect) "Enabled" else "Disabled")
-            }
-            10 -> {
-                noteManager.showKeyboardOnOpenNote = !noteManager.showKeyboardOnOpenNote
-                toast(if (noteManager.showKeyboardOnOpenNote) "Enabled" else "Disabled")
-            }
-            11 -> toggleStorageMode()
-            12 -> syncNotes()
-            13 -> importBackupLauncher.launch(arrayOf("application/zip"))
-            14 -> exportBackup()
-            15 -> pickFolderLauncher.launch(null)
         }
     }
 
@@ -696,13 +711,27 @@ class MainActivity : ComponentActivity() {
         }
 
         allNotes = orderedNotes
+
+        // Without a saved order the list follows modification time, which would make
+        // slots jump around while editing: save the current order once.
+        if (metaEntries.isEmpty() && orderedNotes.isNotEmpty()) {
+            saveNoteOrder()
+        }
+
         updateSlotBar()
+    }
+
+    /** Number of notes shown in the slot bar: the first N notes of [allNotes]. */
+    private fun slotCount(): Int = noteManager.metadata.slotCount.coerceIn(0, allNotes.size)
+
+    private fun setSlotCount(count: Int) {
+        noteManager.metadata = noteManager.metadata.copy(slotCount = count.coerceAtLeast(0))
     }
 
     private fun updateSlotBar() {
         noteSlotBar.setNotes(
             allNotes,
-            noteManager.metadata.slotCount,
+            slotCount(),
             noteManager.appColor,
             currentNote?.id,
             noteManager.slotMaxChars
@@ -721,6 +750,10 @@ class MainActivity : ComponentActivity() {
 
         noteSlotBar.setOnSlotClickListener { note ->
             lifecycleScope.launch { openNote(note) }
+        }
+
+        noteSlotBar.setOnAddSlotListener {
+            showAddToNewSlotMenu()
         }
 
         noteSlotBar.setOnSlotReorderListener { from, to ->
@@ -833,6 +866,7 @@ class MainActivity : ComponentActivity() {
         }
 
         restoringLastNote = false
+        updateNoteTitle()
         updateSlotBar()
     }
 
@@ -863,7 +897,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun createNewNote() {
+    private fun createNewNote(inNewSlot: Boolean = false) {
         val input = EditText(this)
         val defaultName = NoteUtils.newNoteName()
         input.setText(defaultName)
@@ -897,15 +931,13 @@ class MainActivity : ComponentActivity() {
                     return@launch
                 }
 
-                currentNote = note
-                noteManager.lastNoteId = note.id
-
-                setTextWithoutWatcher("")
-                undoRedo.clear()
-                lastSavedText = ""
-
-                setCursorEndAndShowKeyboard()
+                startEditingNewNote(note)
                 refreshNotes()
+
+                // refreshNotes() lists new objects; keep currentNote pointing at the listed one.
+                allNotes.find { it.id == note.id }?.let { currentNote = it }
+
+                if (inNewSlot) placeInNewSlot(note.id)
             }
         }
 
@@ -914,6 +946,104 @@ class MainActivity : ComponentActivity() {
             input.selectAll()
             showKeyboardFor(input)
         }, 300)
+    }
+
+    private fun startEditingNewNote(note: Note) {
+        currentNote = note
+        noteManager.lastNoteId = note.id
+
+        setTextWithoutWatcher("")
+        undoRedo.clear()
+        lastSavedText = ""
+
+        updateNoteTitle()
+        setCursorEndAndShowKeyboard()
+    }
+
+    /**
+     * The "+" after the last slot: lists the notes that are not in a slot; the one tapped
+     * goes into a new slot at the end and opens. With no such note, it asks for a name and
+     * creates a new note in the new slot instead.
+     */
+    private fun showAddToNewSlotMenu() {
+        hideKeyboard()
+
+        lifecycleScope.launch {
+            saveCurrentNoteNow()
+            refreshNotes()
+
+            val candidates = allNotes.drop(slotCount())
+            if (candidates.isEmpty()) {
+                createNewNote(inNewSlot = true)
+                return@launch
+            }
+
+            val dialog = AlertDialog.Builder(this@MainActivity)
+                .setTitle(getString(R.string.add_to_new_slot))
+                .setItems(candidates.map { it.displayName }.toTypedArray()) { _, which ->
+                    lifecycleScope.launch {
+                        val note = candidates[which]
+                        openNote(note)
+                        placeInNewSlot(note.id)
+                    }
+                }
+                .setNeutralButton(getString(R.string.new_note)) { _, _ ->
+                    createNewNote(inNewSlot = true)
+                }
+                .setNegativeButton(getString(R.string.cancel), null)
+                .create()
+
+            dialog.show()
+
+            dialog.window?.setGravity(Gravity.BOTTOM)
+            dialog.window?.setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            dialog.window?.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            )
+
+            // Same height limit as the Notes menu.
+            val listView = dialog.listView
+            val maxHeight = (resources.displayMetrics.heightPixels * 0.40).toInt()
+            listView?.post {
+                if (listView.height > maxHeight) {
+                    val lp = listView.layoutParams
+                    if (lp != null) {
+                        lp.height = maxHeight
+                        listView.layoutParams = lp
+                        listView.requestLayout()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Puts the note with [noteId] into a new slot after the last one, if it is not in a slot yet. */
+    private fun placeInNewSlot(noteId: String) {
+        val slots = slotCount()
+        val index = allNotes.indexOfFirst { it.id == noteId }
+
+        if (index >= slots) {
+            moveNote(index, slots)
+            setSlotCount(slots + 1)
+            saveNoteOrder()
+        }
+
+        updateSlotBar()
+        noteSlotBar.scrollToEnd()
+    }
+
+    /** Moves the note at [from] to [to] in [allNotes] and saves the order. */
+    private fun moveNote(from: Int, to: Int) {
+        val notes = allNotes.toMutableList()
+        if (from !in notes.indices) return
+
+        val note = notes.removeAt(from)
+        notes.add(to.coerceIn(0, notes.size), note)
+
+        allNotes = notes
     }
 
     private fun wrapInPadding(view: View): View {
@@ -990,49 +1120,65 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showNoteOptionsDialog(note: Note) {
-        val options = arrayOf(
-            getString(R.string.assign_to_slot),
-            getString(R.string.delete),
-            getString(R.string.rename),
-            getString(R.string.create_shortcut)
+        val inSlots = allNotes.indexOfFirst { it.id == note.id } in 0 until slotCount()
+
+        val options = mutableListOf<Pair<String, () -> Unit>>(
+            getString(R.string.assign_to_slot) to { assignNoteToSlot(note) }
         )
 
-        showBottomDialogSimple(note.displayName, options) { which ->
-            when (which) {
-                0 -> assignNoteToSlot(note)
-                1 -> deleteNote(note)
-                2 -> renameNote(note)
-                3 -> createNoteShortcut(note)
-            }
+        if (inSlots) {
+            options.add(getString(R.string.unassign_from_slot) to { removeNoteFromSlots(note) })
+        }
+
+        options.add(getString(R.string.delete) to { deleteNote(note) })
+        options.add(getString(R.string.rename) to { renameNote(note) })
+        options.add(getString(R.string.create_shortcut) to { createNoteShortcut(note) })
+
+        showBottomDialogSimple(note.displayName, options.map { it.first }.toTypedArray()) { which ->
+            options[which].second()
         }
     }
 
     private fun assignNoteToSlot(note: Note) {
-        val maxSlots = noteManager.metadata.slotCount
-        val options = (1..maxSlots).map { "Slot $it" }.toTypedArray()
+        val slots = slotCount()
+        val options = (1..slots).map { "Slot $it" } + getString(R.string.new_slot)
 
-        showBottomDialogSimple(getString(R.string.assign_to_slot), options) { which ->
-            lifecycleScope.launch {
-                val mutableNotes = allNotes.toMutableList()
-                val sourceIndex = mutableNotes.indexOfFirst { it.id == note.id }
+        showBottomDialogSimple(getString(R.string.assign_to_slot), options.toTypedArray()) { which ->
+            val sourceIndex = allNotes.indexOfFirst { it.id == note.id }
+            if (sourceIndex == -1) return@showBottomDialogSimple
 
-                if (sourceIndex == -1) return@launch
-                if (sourceIndex == which) return@launch
+            if (which < slots) {
+                if (sourceIndex == which) return@showBottomDialogSimple
 
-                if (which < mutableNotes.size) {
-                    val displaced = mutableNotes[which]
-                    mutableNotes[which] = note
-                    mutableNotes[sourceIndex] = displaced
-                } else {
-                    mutableNotes.removeAt(sourceIndex)
-                    mutableNotes.add(note)
-                }
-
-                allNotes = mutableNotes
-                updateSlotBar()
-                saveNoteOrder()
+                // Swap with the note currently in that slot.
+                val notes = allNotes.toMutableList()
+                val displaced = notes[which]
+                notes[which] = notes[sourceIndex]
+                notes[sourceIndex] = displaced
+                allNotes = notes
+            } else if (sourceIndex < slots) {
+                // Already in a slot: move it to the last slot.
+                moveNote(sourceIndex, slots - 1)
+            } else {
+                moveNote(sourceIndex, slots)
+                setSlotCount(slots + 1)
             }
+
+            saveNoteOrder()
+            updateSlotBar()
         }
+    }
+
+    private fun removeNoteFromSlots(note: Note) {
+        val slots = slotCount()
+        val index = allNotes.indexOfFirst { it.id == note.id }
+        if (index !in 0 until slots) return
+
+        // Right after the remaining slots, i.e. first among the notes outside the slots.
+        moveNote(index, slots - 1)
+        setSlotCount(slots - 1)
+        saveNoteOrder()
+        updateSlotBar()
     }
 
     private fun deleteNote(note: Note) {
@@ -1041,11 +1187,23 @@ class MainActivity : ComponentActivity() {
             .setMessage(getString(R.string.delete_note_confirm))
             .setPositiveButton(getString(R.string.delete)) { _, _ ->
                 lifecycleScope.launch {
+                    val wasInSlots = allNotes.indexOfFirst { it.id == note.id } in 0 until slotCount()
+                    val isCurrent = currentNote?.id == note.id
+
+                    // A pending autosave would write the deleted file back.
+                    if (isCurrent) saveJob?.cancel()
+
                     if (noteManager.deleteNote(note)) {
                         toast(getString(R.string.note_deleted))
 
-                        if (currentNote?.id == note.id) {
+                        if (wasInSlots) setSlotCount(slotCount() - 1)
+
+                        allNotes = allNotes.filter { it.id != note.id }
+                        if (wasInSlots) saveNoteOrder()
+
+                        if (isCurrent) {
                             currentNote = null
+                            updateNoteTitle()
                             openLastNote()
                         }
 
@@ -1076,12 +1234,39 @@ class MainActivity : ComponentActivity() {
                 return@showBottomDialog
             }
 
-            val fullName = if (newName.contains('.')) newName else "$newName.txt"
+            val fullName = NoteUtils.buildNewName(newName, note.name)
+            if (fullName == note.name) return@showBottomDialog
 
             lifecycleScope.launch {
-                noteManager.renameNote(note, fullName)
+                val oldId = note.id
+                val isCurrent = currentNote?.id == oldId
+
+                if (isCurrent) {
+                    saveJob?.cancel()
+                    saveCurrentNoteNow()
+                }
+
+                if (!noteManager.renameNote(note, fullName)) {
+                    toast(getString(R.string.rename_failed))
+                    return@launch
+                }
+
+                // Keep the note's place in the slots and its slot color.
+                val index = noteManager.metadata.notes.indexOfFirst { it.id == oldId }
+                if (index != -1) {
+                    noteManager.metadata.notes[index] =
+                        noteManager.metadata.notes[index].copy(id = note.id, name = note.name)
+                    noteManager.saveMetadata()
+                }
+
+                if (isCurrent) {
+                    // currentNote may be an older object for the same file; point it at the renamed one.
+                    currentNote = note
+                    noteManager.lastNoteId = note.id
+                }
+
                 refreshNotes()
-                updateSlotBar()
+                updateNoteTitle()
             }
         }
 
@@ -1745,11 +1930,38 @@ class MainActivity : ComponentActivity() {
     
         lifecycleScope.launch {
             toast("Syncing...")
-    
+
+            // Sync works on the files: write pending edits first so they take part.
+            saveJob?.cancel()
+            saveCurrentNoteNow()
+
             val result = noteManager.syncNotes()
             toast(getString(R.string.sync_complete, result.copied, result.updated))
-    
+
             refreshNotes()
+            reloadCurrentNoteIfChangedOnDisk()
+        }
+    }
+
+    /**
+     * After a sync the open note's file may hold a newer version from the other storage.
+     * Show it, unless the editor has edits that are not saved yet.
+     */
+    private suspend fun reloadCurrentNoteIfChangedOnDisk() {
+        val note = currentNote ?: return
+        if (editText.text.toString() != lastSavedText) return
+
+        val text = withContext(Dispatchers.IO) { noteManager.readNote(note) } ?: return
+        if (text == lastSavedText) return
+
+        val selection = editText.selectionEnd.coerceIn(0, text.length)
+        setTextWithoutWatcher(text)
+        undoRedo.clear()
+        lastSavedText = text
+
+        try {
+            editText.setSelection(selection)
+        } catch (_: Exception) {
         }
     }
 
@@ -1818,16 +2030,6 @@ class MainActivity : ComponentActivity() {
         ) {
             noteManager.scrollerSizePercent = seekBar.progress + 50
             applyScrollerSize()
-        }
-    }
-
-    private fun showSlotCountDialog() {
-        val counts = arrayOf("1", "2", "3", "4", "5", "6", "7", "8")
-
-        showBottomDialogSimple(getString(R.string.max_slots), counts) { which ->
-            noteManager.metadata = noteManager.metadata.copy(slotCount = which + 1)
-            noteManager.saveMetadata()
-            updateSlotBar()
         }
     }
 
@@ -1955,6 +2157,16 @@ class MainActivity : ComponentActivity() {
         editText.setPadding(basePadding, topInset, basePadding, basePadding)
     }
 
+    /** Shows the current note's name in the fixed top bar when enabled in settings. */
+    private fun updateNoteTitle() {
+        val note = currentNote
+        val show = noteManager.showNoteTitle && note != null
+
+        noteTitle.text = note?.displayName ?: ""
+
+        noteTitle.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
     private fun applyScrollerSize() {
         val percent = noteManager.scrollerSizePercent
         val density = resources.displayMetrics.density
@@ -2030,55 +2242,76 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun undo() {
-        val scrollY = noteScroll.scrollY
-        val selectionStart = editText.selectionStart
-        val selectionEnd = editText.selectionEnd
+        applyUndoRedoChange(undoRedo.undo(editText.text))
+    }
 
-        val previous = undoRedo.undo(editText.text.toString()) ?: return
+    private fun redo() {
+        applyUndoRedoChange(undoRedo.redo(editText.text))
+    }
 
-        setTextWithoutWatcher(previous)
+    /**
+     * Applies an undo/redo edit in place (only the changed range is replaced, like a
+     * desktop editor), restores the cursor/selection it carries and scrolls it into view.
+     */
+    private fun applyUndoRedoChange(change: UndoRedoManager.Change?) {
+        if (change == null) {
+            updateToolbarButtons()
+            return
+        }
 
+        val editable = editText.text
+
+        isProgrammaticTextChange = true
         try {
-            val newLen = editText.text.length
+            editable.replace(change.start, change.end, change.replacement)
+        } finally {
+            isProgrammaticTextChange = false
+        }
+
+        val length = editable.length
+        try {
             editText.setSelection(
-                selectionStart.coerceAtMost(newLen),
-                selectionEnd.coerceAtMost(newLen)
+                change.selectionStart.coerceIn(0, length),
+                change.selectionEnd.coerceIn(0, length)
             )
         } catch (_: Exception) {
         }
 
-        noteScroll.post {
-            noteScroll.scrollTo(0, scrollY.coerceAtMost(noteScroll.getMaxScroll()))
-        }
+        // Let the keyboard drop the word it was composing and re-read the text.
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(editText)
+
+        if (!editText.hasFocus()) editText.requestFocus()
+        scrollToEndUntil = 0L
+        scrollToEndWhenKeyboardVisible = false
+        editText.post { bringSelectionIntoView(change.selectionStart, change.selectionEnd) }
 
         scheduleSave()
         updateToolbarButtons()
     }
 
-    private fun redo() {
-        val scrollY = noteScroll.scrollY
-        val selectionStart = editText.selectionStart
-        val selectionEnd = editText.selectionEnd
+    /** Scrolls the note so the given selection is visible, keeping some context around it. */
+    private fun bringSelectionIntoView(selectionStart: Int, selectionEnd: Int) {
+        val layout = editText.layout ?: return
+        val length = editText.text.length
 
-        val next = undoRedo.redo(editText.text.toString()) ?: return
+        val startLine = layout.getLineForOffset(selectionStart.coerceIn(0, length))
+        val endLine = layout.getLineForOffset(selectionEnd.coerceIn(0, length))
 
-        setTextWithoutWatcher(next)
+        val editTop = getTopInScrollContent(editText) + editText.totalPaddingTop
+        val top = editTop + layout.getLineTop(startLine)
+        val bottom = editTop + layout.getLineBottom(endLine)
 
-        try {
-            val newLen = editText.text.length
-            editText.setSelection(
-                selectionStart.coerceAtMost(newLen),
-                selectionEnd.coerceAtMost(newLen)
-            )
-        } catch (_: Exception) {
+        val visibleTop = noteScroll.scrollY
+        val visibleHeight = noteScroll.height
+        val margin = editText.lineHeight * 2
+
+        val target = when {
+            top < visibleTop + margin -> top - margin
+            bottom > visibleTop + visibleHeight - margin -> bottom - visibleHeight + margin
+            else -> return
         }
 
-        noteScroll.post {
-            noteScroll.scrollTo(0, scrollY.coerceAtMost(noteScroll.getMaxScroll()))
-        }
-
-        scheduleSave()
-        updateToolbarButtons()
+        noteScroll.scrollTo(0, target.coerceIn(0, noteScroll.getMaxScroll()))
     }
 
     private fun requestScrollToEnd() {
@@ -2175,13 +2408,9 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {
             }
 
-            if (editText.text.length == 0) {
-                scrollToEndUntil = 0L
-                scrollToEndWhenKeyboardVisible = false
-                noteScroll.scrollTo(0, 0)
-            } else {
-                requestScrollToEnd()
-            }
+            // Same as opening a note: keep the end of the note (for a new note, the empty
+            // first line with the hint) just above the bottom bars while the keyboard opens.
+            requestScrollToEnd()
 
             requestNoteKeyboard()
         }
