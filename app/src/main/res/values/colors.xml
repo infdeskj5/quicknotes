@@ -1,8 +1,20 @@
 <resources>
-    <color name="background">#121212</color>
-    <color name="surface">#1E1E1E</color>
-    <color name="text_primary">#E0E0E0</color>
-    <color name="text_hint">#9E9E9E</color>
+    <!-- Dark palette: layered greys from the page up to raised elements. -->
+    <color name="background">#0F1012</color>
+    <color name="surface">#16171A</color>
+    <color name="sheet">#1B1C20</color>
+    <color name="surface_variant">#24262B</color>
+    <color name="outline">#2C2F35</color>
+    <color name="divider">#22252A</color>
+
+    <color name="text_primary">#ECEDEF</color>
+    <color name="text_secondary">#A4A8AF</color>
+    <color name="text_hint">#6E737B</color>
+    <color name="icon">#C3C6CC</color>
+
+    <!-- Default accent; the user's app color replaces it at runtime where possible. -->
+    <color name="accent">#2EA05A</color>
+
     <color name="ic_launcher_background">#1E1E1E</color>
     <color name="accent_neon_green">#00FF7F</color>
 </resources>

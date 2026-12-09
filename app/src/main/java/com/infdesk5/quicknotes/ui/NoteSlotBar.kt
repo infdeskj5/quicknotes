@@ -25,7 +25,7 @@ class NoteSlotBar @JvmOverloads constructor(
     private val container = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(8), dp(4), dp(8), dp(4))
+        setPadding(dp(10), 0, dp(10), 0)
         clipChildren = false
     }
 
@@ -166,9 +166,9 @@ class NoteSlotBar @JvmOverloads constructor(
             text = formatSlotName(note.displayName)
 
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(ContextCompat.getColor(context, android.R.color.white))
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             gravity = Gravity.CENTER
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(16), 0, dp(16), 0)
 
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -177,23 +177,32 @@ class NoteSlotBar @JvmOverloads constructor(
             alpha = 1f
             translationX = 0f
 
+            val isCurrent = note.id == currentNoteId
             val bgColor = when {
-                note.id == currentNoteId -> appColor
+                isCurrent -> appColor
                 note.slotColor != 0 -> note.slotColor
-                else -> 0xFF333333.toInt()
+                else -> color(com.infdesk5.quicknotes.R.color.surface_variant)
             }
+
+            setTextColor(
+                when {
+                    isCurrent || note.slotColor != 0 -> contentColorFor(bgColor)
+                    else -> color(com.infdesk5.quicknotes.R.color.text_secondary)
+                }
+            )
 
             background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
+                cornerRadius = dp(18).toFloat()
                 setColor(bgColor)
+                if (!isCurrent && note.slotColor == 0) {
+                    setStroke(dp(1), color(com.infdesk5.quicknotes.R.color.outline))
+                }
             }
-
-            elevation = 2f
         }
 
         textView.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(36)
+            dp(34)
         )
 
         textView.tag = index
@@ -235,19 +244,19 @@ class NoteSlotBar @JvmOverloads constructor(
     }
 
     private fun createAddButton(): View = TextView(context).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(44), dp(36))
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(34))
 
         text = "+"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-        setTextColor(ContextCompat.getColor(context, android.R.color.white))
+        setTextColor(color(com.infdesk5.quicknotes.R.color.text_secondary))
         gravity = Gravity.CENTER
         includeFontPadding = false
         contentDescription = context.getString(com.infdesk5.quicknotes.R.string.add_slot)
 
         background = GradientDrawable().apply {
-            cornerRadius = dp(20).toFloat()
-            setColor(0xFF222222.toInt())
-            setStroke(dp(1), 0xFF444444.toInt())
+            cornerRadius = dp(18).toFloat()
+            setColor(android.graphics.Color.TRANSPARENT)
+            setStroke(dp(1), color(com.infdesk5.quicknotes.R.color.outline))
         }
 
         setOnClickListener { onAddSlot?.invoke() }
@@ -538,6 +547,16 @@ class NoteSlotBar @JvmOverloads constructor(
 
         return name.take(slotMaxChars) + "…"
     }
+
+    private fun color(resId: Int): Int = ContextCompat.getColor(context, resId)
+
+    /** Dark text on light slot colors, light text on dark ones. */
+    private fun contentColorFor(background: Int): Int =
+        if (androidx.core.graphics.ColorUtils.calculateLuminance(background) > 0.5) {
+            0xFF111214.toInt()
+        } else {
+            0xFFFFFFFF.toInt()
+        }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

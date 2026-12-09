@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         private const val AUTOSAVE_DELAY_MS = 700L
         private const val SCROLL_TO_END_TIMEOUT_MS = 1200L
         private const val MAX_TOP_INSET_PERCENT = 90
+        private const val SHEET_MAX_LIST_FRACTION = 0.45
         private const val EXTRA_NOTE_ID = "extra_note_id"
     }
 
@@ -559,16 +560,7 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(getString(R.string.cancel), null)
 
         val dialog = builder.create()
-        dialog.show()
-
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        dialog.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-        )
+        showAsSheet(dialog)
 
         val listView = dialog.listView
 
@@ -605,21 +597,73 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Same height limit as the Notes menu.
-        val maxHeight = (resources.displayMetrics.heightPixels * 0.40).toInt()
-        listView?.post {
-            if (listView.height > maxHeight) {
-                val lp = listView.layoutParams
-                if (lp != null) {
-                    lp.height = maxHeight
-                    listView.layoutParams = lp
-                    listView.requestLayout()
+    }
+
+    // ===== BOTTOM DIALOG HELPER =====
+
+    /**
+     * Shows [dialog] as a bottom sheet: full width, attached to the bottom edge and placed
+     * there before it appears, without any open/close animation (see AppTheme.Sheet).
+     * Long lists are capped so the sheet stays within thumb reach.
+     *
+     * @param keyboard true for sheets with a text field, so the keyboard may open.
+     */
+    private fun showAsSheet(dialog: AlertDialog, keyboard: Boolean = false) {
+        dialog.window?.apply {
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setWindowAnimations(R.style.SheetNoAnimation)
+
+            if (!keyboard) {
+                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            }
+        }
+
+        dialog.show()
+
+        // Some versions reset the size while showing; keep it full width.
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        // Buttons follow the app color.
+        listOf(
+            AlertDialog.BUTTON_POSITIVE,
+            AlertDialog.BUTTON_NEGATIVE,
+            AlertDialog.BUTTON_NEUTRAL
+        ).forEach { which ->
+            dialog.getButton(which)?.setTextColor(
+                if (which == AlertDialog.BUTTON_NEGATIVE) {
+                    ContextCompat.getColor(this, R.color.text_secondary)
+                } else {
+                    readableAccent()
                 }
+            )
+        }
+
+        val listView = dialog.listView ?: return
+        listView.divider = null
+        listView.isVerticalScrollBarEnabled = false
+
+        val maxHeight = (resources.displayMetrics.heightPixels * SHEET_MAX_LIST_FRACTION).toInt()
+        listView.post {
+            if (listView.height > maxHeight) {
+                listView.layoutParams = listView.layoutParams?.apply { height = maxHeight }
+                listView.requestLayout()
             }
         }
     }
 
-    // ===== BOTTOM DIALOG HELPER =====
+    /** The app color, lightened when it is too dark to read on the dark sheets. */
+    private fun readableAccent(): Int {
+        val color = noteManager.appColor
+        return if (androidx.core.graphics.ColorUtils.calculateLuminance(color) < 0.12) {
+            androidx.core.graphics.ColorUtils.blendARGB(color, Color.WHITE, 0.45f)
+        } else {
+            color
+        }
+    }
 
     private fun showBottomDialog(
         title: String,
@@ -639,13 +683,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val dialog = builder.create()
-        dialog.show()
-
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        showAsSheet(dialog, keyboard = true)
     }
 
     private fun showBottomDialogSimple(
@@ -661,31 +699,8 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(getString(R.string.cancel), null)
 
         val dialog = builder.create()
-        dialog.show()
+        showAsSheet(dialog)
 
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        dialog.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-        )
-
-        // Keep the dialog inside easy thumb reach.
-        val maxHeight = (resources.displayMetrics.heightPixels * 0.45).toInt()
-        val listView = dialog.listView
-
-        listView?.post {
-            if (listView.height > maxHeight) {
-                val lp = listView.layoutParams
-                if (lp != null) {
-                    lp.height = maxHeight
-                    listView.layoutParams = lp
-                    listView.requestLayout()
-                }
-            }
-        }
     }
 
     // ===== NOTE MANAGEMENT =====
@@ -993,30 +1008,7 @@ class MainActivity : ComponentActivity() {
                 .setNegativeButton(getString(R.string.cancel), null)
                 .create()
 
-            dialog.show()
-
-            dialog.window?.setGravity(Gravity.BOTTOM)
-            dialog.window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            dialog.window?.setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-            )
-
-            // Same height limit as the Notes menu.
-            val listView = dialog.listView
-            val maxHeight = (resources.displayMetrics.heightPixels * 0.40).toInt()
-            listView?.post {
-                if (listView.height > maxHeight) {
-                    val lp = listView.layoutParams
-                    if (lp != null) {
-                        lp.height = maxHeight
-                        listView.layoutParams = lp
-                        listView.requestLayout()
-                    }
-                }
-            }
+            showAsSheet(dialog)
         }
     }
 
@@ -1084,16 +1076,7 @@ class MainActivity : ComponentActivity() {
                 .setNegativeButton(getString(R.string.cancel), null)
 
             val dialog = builder.create()
-            dialog.show()
-
-            dialog.window?.setGravity(Gravity.BOTTOM)
-            dialog.window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            dialog.window?.setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-            )
+            showAsSheet(dialog)
 
             val listView = dialog.listView
 
@@ -1102,19 +1085,6 @@ class MainActivity : ComponentActivity() {
                 dialog.dismiss()
                 showNoteOptionsDialog(notes[position])
                 true
-            }
-
-            // Limit the list height to 40% of the screen, like the settings menu.
-            val maxHeight = (resources.displayMetrics.heightPixels * 0.40).toInt()
-            listView?.post {
-                if (listView.height > maxHeight) {
-                    val lp = listView.layoutParams
-                    if (lp != null) {
-                        lp.height = maxHeight
-                        listView.layoutParams = lp
-                        listView.requestLayout()
-                    }
-                }
             }
         }
     }
@@ -1213,9 +1183,7 @@ class MainActivity : ComponentActivity() {
             }
             .setNegativeButton(getString(R.string.cancel), null)
 
-        val dialog = builder.create()
-        dialog.show()
-        dialog.window?.setGravity(Gravity.BOTTOM)
+        showAsSheet(builder.create())
     }
 
     private fun renameNote(note: Note) {
@@ -1529,16 +1497,7 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(getString(R.string.cancel), null)
             .create()
 
-        dialog.show()
-
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        dialog.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-        )
+        showAsSheet(dialog, keyboard = true)
 
         input.postDelayed({
             input.requestFocus()
@@ -1733,14 +1692,16 @@ class MainActivity : ComponentActivity() {
                 text1?.text = item.note.displayName
                 text2?.text = item.snippet
 
-                // Title uses the app/theme color, normally green.
-                text1?.setTextColor(noteManager.appColor)
-
-                // Snippet remains white for readability.
-                text2?.setTextColor(Color.WHITE)
+                // Note name in the app color, snippet in a softer text color.
+                text1?.setTextColor(readableAccent())
+                text2?.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
 
                 text1?.textSize = 15f
                 text2?.textSize = 13f
+                text1?.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+
+                val padding = dp(24)
+                view.setPadding(padding, dp(10), padding, dp(10))
 
                 if (text1 != null) {
                     text1.maxLines = 1
@@ -1770,30 +1731,8 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(getString(R.string.cancel), null)
 
         val dialog = builder.create()
-        dialog.show()
+        showAsSheet(dialog)
 
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        dialog.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-        )
-
-        // Keep the results list inside easy thumb reach.
-        val maxHeight = (resources.displayMetrics.heightPixels * 0.45).toInt()
-        dialog.listView?.post {
-            val listView = dialog.listView
-            if (listView != null && listView.height > maxHeight) {
-                val lp = listView.layoutParams
-                if (lp != null) {
-                    lp.height = maxHeight
-                    listView.layoutParams = lp
-                    listView.requestLayout()
-                }
-            }
-        }
     }
 
     private fun openGlobalSearchResult(
@@ -2194,6 +2133,7 @@ class MainActivity : ComponentActivity() {
 
     private fun applyAppColor() {
         findViewById<View>(R.id.scroll_thumb)?.background?.setTint(noteManager.appColor)
+        noteTitle.compoundDrawablesRelative[0]?.mutate()?.setTint(noteManager.appColor)
     }
 
     // ===== CORE LOGIC =====
