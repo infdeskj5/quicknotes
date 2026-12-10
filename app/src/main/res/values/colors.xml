@@ -17,4 +17,6 @@
 
     <color name="ic_launcher_background">#1E1E1E</color>
     <color name="accent_neon_green">#00FF7F</color>
+    <!-- Lines between a scrolling sheet list and its title/buttons (white at 12%, like Android's). -->
+    <color name="sheet_divider">#1FFFFFFF</color>
 </resources>

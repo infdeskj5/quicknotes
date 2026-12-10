@@ -637,6 +637,7 @@ class MainActivity : ComponentActivity() {
             val maxHeight = (resources.displayMetrics.heightPixels * maxListFraction).toInt()
             if (measureListHeight(listView, maxHeight) > maxHeight) {
                 listView.layoutParams = listView.layoutParams?.apply { height = maxHeight }
+                pinSheetDividers(dialog, listView)
             }
         }
 
@@ -662,6 +663,73 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+    }
+
+    /**
+     * Keeps the lines between a scrolling list and the sheet's title and buttons always
+     * visible. Android's own lines hide when the list reaches its top or bottom, so they are
+     * turned off and the same lines are drawn on the list's edges instead.
+     */
+    private fun pinSheetDividers(dialog: AlertDialog, listView: android.widget.ListView) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M) return
+
+        fun frameworkView(name: String): View? {
+            val id = resources.getIdentifier(name, "id", "android")
+            return if (id != 0) dialog.findViewById(id) else null
+        }
+
+        val hasTitle = frameworkView("topPanel")?.visibility == View.VISIBLE
+        val hasButtons = frameworkView("buttonPanel")?.visibility == View.VISIBLE
+        if (!hasTitle && !hasButtons) return
+
+        // Turn off Android's lines, both kinds it may use.
+        listView.scrollIndicators = 0
+        frameworkView("scrollIndicatorUp")?.alpha = 0f
+        frameworkView("scrollIndicatorDown")?.alpha = 0f
+
+        listView.foreground = EdgeLinesDrawable(
+            color = ContextCompat.getColor(this, R.color.sheet_divider),
+            thickness = dp(1),
+            top = hasTitle,
+            bottom = hasButtons
+        )
+    }
+
+    /** Draws a line along the top and/or bottom edge of its bounds. */
+    private class EdgeLinesDrawable(
+        color: Int,
+        private val thickness: Int,
+        private val top: Boolean,
+        private val bottom: Boolean
+    ) : android.graphics.drawable.Drawable() {
+        private val paint = Paint().apply { this.color = color }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (top) {
+                canvas.drawRect(
+                    b.left.toFloat(), b.top.toFloat(),
+                    b.right.toFloat(), (b.top + thickness).toFloat(), paint
+                )
+            }
+            if (bottom) {
+                canvas.drawRect(
+                    b.left.toFloat(), (b.bottom - thickness).toFloat(),
+                    b.right.toFloat(), b.bottom.toFloat(), paint
+                )
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
     }
 
     /** Height of the list's rows at full sheet width, stopping once it passes [limit]. */
@@ -1629,7 +1697,7 @@ class MainActivity : ComponentActivity() {
 
             rootLayout.postDelayed({
                 hideKeyboard()
-                showGlobalSearchResultsDialog(query, results)
+                showGlobalSearchResultsDialog(query, parsed.terms, results)
             }, 150)
         }
     }
@@ -1706,8 +1774,11 @@ class MainActivity : ComponentActivity() {
 
     private fun showGlobalSearchResultsDialog(
         query: String,
+        terms: List<String>,
         results: List<GlobalSearchResult>
     ) {
+        val highlightColor = readableAccent()
+
         val adapter = object : BaseAdapter() {
             override fun getCount(): Int = results.size
 
@@ -1725,7 +1796,7 @@ class MainActivity : ComponentActivity() {
                 val text2 = view.findViewById<TextView>(android.R.id.text2)
 
                 text1?.text = item.note.displayName
-                text2?.text = item.snippet
+                text2?.text = highlightTerms(item.snippet, terms, highlightColor)
 
                 // Note name in the app color, snippet in a softer text color.
                 text1?.setTextColor(readableAccent())
@@ -1768,6 +1839,31 @@ class MainActivity : ComponentActivity() {
         val dialog = builder.create()
         showAsSheet(dialog)
 
+    }
+
+    /** [text] with every case-insensitive occurrence of [terms] in [color] and bold. */
+    private fun highlightTerms(text: String, terms: List<String>, color: Int): CharSequence {
+        val spannable = android.text.SpannableString(text)
+
+        for (term in terms) {
+            if (term.isBlank()) continue
+            var index = text.indexOf(term, ignoreCase = true)
+
+            while (index >= 0) {
+                val end = index + term.length
+                spannable.setSpan(
+                    android.text.style.ForegroundColorSpan(color),
+                    index, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                spannable.setSpan(
+                    android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    index, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                index = text.indexOf(term, end, ignoreCase = true)
+            }
+        }
+
+        return spannable
     }
 
     private fun openGlobalSearchResult(
