@@ -41,6 +41,10 @@ class NoteManager(
         private const val KEY_LAST_SELECTION_END = "last_selection_end"
 
         private const val DEFAULT_APP_COLOR = 0xFF1E8E3E.toInt()
+        // The default app color, slightly brighter (#409F5B): translucent for every match,
+        // more opaque for the current one.
+        private const val DEFAULT_SEARCH_HIGHLIGHT = 0x80409F5B.toInt()
+        private const val DEFAULT_SEARCH_CURRENT_HIGHLIGHT = 0xCC409F5B.toInt()
     }
 
     val localRepo = LocalNoteRepository(context)
@@ -93,11 +97,11 @@ class NoteManager(
         set(value) = prefs.edit().putBoolean(KEY_CLOSE_SETTINGS_ON_SELECT, value).apply()
     
     var searchHighlightColor: Int
-        get() = prefs.getInt(KEY_SEARCH_HIGHLIGHT, 0x809C27B0.toInt())
+        get() = prefs.getInt(KEY_SEARCH_HIGHLIGHT, DEFAULT_SEARCH_HIGHLIGHT)
         set(value) = prefs.edit().putInt(KEY_SEARCH_HIGHLIGHT, value).apply()
 
     var searchCurrentHighlightColor: Int
-        get() = prefs.getInt(KEY_SEARCH_CURRENT_HIGHLIGHT, 0xCCE040FB.toInt())
+        get() = prefs.getInt(KEY_SEARCH_CURRENT_HIGHLIGHT, DEFAULT_SEARCH_CURRENT_HIGHLIGHT)
         set(value) = prefs.edit().putInt(KEY_SEARCH_CURRENT_HIGHLIGHT, value).apply()
 
     var lastNoteId: String?

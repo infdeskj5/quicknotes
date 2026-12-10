@@ -759,8 +759,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /** The app color, lightened when it is too dark to read on the dark sheets. */
-    private fun readableAccent(): Int {
-        val color = noteManager.appColor
+    private fun readableAccent(): Int = readableOnSheet(noteManager.appColor)
+
+    /** [base] made opaque, and lightened when it is too dark to read on the dark sheets. */
+    private fun readableOnSheet(base: Int): Int {
+        val color = androidx.core.graphics.ColorUtils.setAlphaComponent(base, 0xFF)
         return if (androidx.core.graphics.ColorUtils.calculateLuminance(color) < 0.12) {
             androidx.core.graphics.ColorUtils.blendARGB(color, Color.WHITE, 0.45f)
         } else {
@@ -1777,7 +1780,8 @@ class MainActivity : ComponentActivity() {
         terms: List<String>,
         results: List<GlobalSearchResult>
     ) {
-        val highlightColor = readableAccent()
+        // Same color as the in-note search highlight (Settings), as readable text.
+        val highlightColor = readableOnSheet(noteManager.searchHighlightColor)
 
         val adapter = object : BaseAdapter() {
             override fun getCount(): Int = results.size
