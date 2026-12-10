@@ -117,6 +117,8 @@ class MainActivity : ComponentActivity() {
     private var searchMatches = mutableListOf<SearchMatch>()
     private var currentSearchIndex = 0
     private var currentSearchQuery = ""
+    /** The editor's own selection color, restored when the search closes. */
+    private val defaultSelectionColor by lazy { editText.highlightColor }
     private var searchCount: TextView? = null
 
     private var suppressNextOpenNoteKeyboard = false
@@ -1426,6 +1428,7 @@ class MainActivity : ComponentActivity() {
         noteSlotBar.visibility = View.VISIBLE
         searchInput.text.clear()
         clearSearchHighlights()
+        editText.highlightColor = defaultSelectionColor
         hideKeyboard()
         editText.requestFocus()
 
@@ -1560,8 +1563,17 @@ class MainActivity : ComponentActivity() {
         val spannable = editText.text as? Spannable ?: return
         if (searchMatches.isEmpty() || currentSearchIndex >= searchMatches.size) return
 
+        // Replace the previous highlights; stacking translucent spans darkens the matches.
+        clearSearchHighlights()
+
         val currentColor = noteManager.searchCurrentHighlightColor
         val normalColor = noteManager.searchHighlightColor
+
+        // The current match is also selected; color that selection the same way. Reading
+        // defaultSelectionColor first keeps the editor's own color for when search closes.
+        if (editText.highlightColor != currentColor && defaultSelectionColor != currentColor) {
+            editText.highlightColor = currentColor
+        }
 
         for ((i, match) in searchMatches.withIndex()) {
             val color = if (i == currentSearchIndex) currentColor else normalColor
@@ -2201,7 +2213,10 @@ class MainActivity : ComponentActivity() {
                 val color = Color.parseColor(input.text.toString().trim())
 
                 if (isCurrent) {
-                    noteManager.searchCurrentHighlightColor = color
+                    // Saving the shown color unchanged keeps it following the highlight color.
+                    if (color != noteManager.searchCurrentHighlightColor) {
+                        noteManager.searchCurrentHighlightColor = color
+                    }
                 } else {
                     noteManager.searchHighlightColor = color
                 }

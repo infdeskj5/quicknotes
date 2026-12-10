@@ -2,6 +2,8 @@ package com.infdesk5.quicknotes.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 import com.infdesk5.quicknotes.model.Note
 import com.infdesk5.quicknotes.model.NoteMetadata
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +47,12 @@ class NoteManager(
         // more opaque for the current one.
         private const val DEFAULT_SEARCH_HIGHLIGHT = 0x80409F5B.toInt()
         private const val DEFAULT_SEARCH_CURRENT_HIGHLIGHT = 0xCC409F5B.toInt()
+        // Saved current-match colors that mean "follow the search highlight color": the
+        // old pink default and the green default.
+        private val FOLLOWING_CURRENT_HIGHLIGHTS = setOf(
+            0xCCE040FB.toInt(),
+            DEFAULT_SEARCH_CURRENT_HIGHLIGHT
+        )
     }
 
     val localRepo = LocalNoteRepository(context)
@@ -100,9 +108,33 @@ class NoteManager(
         get() = prefs.getInt(KEY_SEARCH_HIGHLIGHT, DEFAULT_SEARCH_HIGHLIGHT)
         set(value) = prefs.edit().putInt(KEY_SEARCH_HIGHLIGHT, value).apply()
 
+    /**
+     * The match the search is on. Unless the user picked their own color, it follows
+     * [searchHighlightColor], made stronger so it stands out from the other matches.
+     */
     var searchCurrentHighlightColor: Int
-        get() = prefs.getInt(KEY_SEARCH_CURRENT_HIGHLIGHT, DEFAULT_SEARCH_CURRENT_HIGHLIGHT)
+        get() {
+            val saved = if (prefs.contains(KEY_SEARCH_CURRENT_HIGHLIGHT)) {
+                prefs.getInt(KEY_SEARCH_CURRENT_HIGHLIGHT, DEFAULT_SEARCH_CURRENT_HIGHLIGHT)
+            } else {
+                null
+            }
+            return if (saved == null || saved in FOLLOWING_CURRENT_HIGHLIGHTS) {
+                strongerHighlight(searchHighlightColor)
+            } else {
+                saved
+            }
+        }
         set(value) = prefs.edit().putInt(KEY_SEARCH_CURRENT_HIGHLIGHT, value).apply()
+
+    private fun strongerHighlight(color: Int): Int {
+        val alpha = Color.alpha(color)
+        return if (alpha < 0xCC) {
+            ColorUtils.setAlphaComponent(color, 0xCC)
+        } else {
+            ColorUtils.blendARGB(color, Color.WHITE, 0.25f)
+        }
+    }
 
     var lastNoteId: String?
         get() = prefs.getString(KEY_LAST_NOTE_ID, null)
