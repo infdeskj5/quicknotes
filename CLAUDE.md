@@ -22,7 +22,7 @@ Every UI change must respect these:
 ./gradlew lint                 # Android lint
 ```
 
-On Windows use `gradlew.bat`. There are no tests in the repo (no `src/test` or `src/androidTest`). The only CI is `.github/workflows/android.yml`, a manually triggered (`workflow_dispatch`) job that builds the **debug** APK and attaches it to a GitHub Release. Releases use the debug build; release signing isn't configured.
+On Windows use `gradlew.bat`. There are no tests in the repo (no `src/test` or `src/androidTest`). The only CI is `.github/workflows/android.yml`, a manually triggered (`workflow_dispatch`) job that builds the **bench** APK (`./gradlew assembleBench`: release-like, optimized, not debuggable) and attaches it to a GitHub Release. CI signs it with the permanent key from the repo secrets `QN_KEYSTORE_BASE64`, `QN_KEYSTORE_PASSWORD`, `QN_KEY_ALIAS`, `QN_KEY_PASSWORD`, so each release installs over the previous one. Without those secrets it falls back to a per-run debug key, which forces an uninstall (and loses local notes). The owner keeps the key outside the repo; never commit it.
 
 ## Architecture
 

@@ -15,10 +15,33 @@ android {
         versionName "1.0"
     }
 
+    // Permanent signing key for the APKs built by CI, so each new release installs over the
+    // previous one. CI provides it through the QN_* environment variables (from repo secrets);
+    // without them the bench build falls back to the debug key.
+    def benchKeystore = System.getenv("QN_KEYSTORE_FILE")
+
+    signingConfigs {
+        if (benchKeystore) {
+            bench {
+                storeFile file(benchKeystore)
+                storePassword System.getenv("QN_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("QN_KEY_ALIAS")
+                keyPassword System.getenv("QN_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+
+        // Fast build for everyday use and releases: optimized and not debuggable, like release.
+        bench {
+            initWith release
+            debuggable false
+            signingConfig benchKeystore ? signingConfigs.bench : signingConfigs.debug
         }
     }
 

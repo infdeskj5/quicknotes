@@ -619,6 +619,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Cap long lists before showing. Capping after the first frame made the sheet appear
+        // tall and then shrink, which looked like it was sliding down.
+        dialog.listView?.let { listView ->
+            listView.divider = null
+            listView.isVerticalScrollBarEnabled = false
+
+            val maxHeight = (resources.displayMetrics.heightPixels * SHEET_MAX_LIST_FRACTION).toInt()
+            if (measureListHeight(listView, maxHeight) > maxHeight) {
+                listView.layoutParams = listView.layoutParams?.apply { height = maxHeight }
+            }
+        }
+
         dialog.show()
 
         // Some versions reset the size while showing; keep it full width.
@@ -641,18 +653,32 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+    }
 
-        val listView = dialog.listView ?: return
-        listView.divider = null
-        listView.isVerticalScrollBarEnabled = false
+    /** Height of the list's rows at full sheet width, stopping once it passes [limit]. */
+    private fun measureListHeight(listView: android.widget.ListView, limit: Int): Int {
+        val adapter = listView.adapter ?: return 0
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(
+            resources.displayMetrics.widthPixels,
+            View.MeasureSpec.AT_MOST
+        )
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
 
-        val maxHeight = (resources.displayMetrics.heightPixels * SHEET_MAX_LIST_FRACTION).toInt()
-        listView.post {
-            if (listView.height > maxHeight) {
-                listView.layoutParams = listView.layoutParams?.apply { height = maxHeight }
-                listView.requestLayout()
+        var total = 0
+        for (position in 0 until adapter.count) {
+            val row = adapter.getView(position, null, listView)
+            if (row.layoutParams == null) {
+                row.layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
             }
+            row.measure(widthSpec, heightSpec)
+            total += row.measuredHeight
+            if (total > limit) break
         }
+
+        return total
     }
 
     /** The app color, lightened when it is too dark to read on the dark sheets. */
