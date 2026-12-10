@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
         private const val SCROLL_TO_END_TIMEOUT_MS = 1200L
         private const val MAX_TOP_INSET_PERCENT = 90
         private const val SHEET_MAX_LIST_FRACTION = 0.45
+        /** Settings, Notes and the new-slot picker stay shorter, as before the redesign. */
+        private const val MENU_MAX_LIST_FRACTION = 0.40
         private const val EXTRA_NOTE_ID = "extra_note_id"
     }
 
@@ -560,7 +562,7 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(getString(R.string.cancel), null)
 
         val dialog = builder.create()
-        showAsSheet(dialog)
+        showAsSheet(dialog, maxListFraction = MENU_MAX_LIST_FRACTION)
 
         val listView = dialog.listView
 
@@ -607,8 +609,13 @@ class MainActivity : ComponentActivity() {
      * Long lists are capped so the sheet stays within thumb reach.
      *
      * @param keyboard true for sheets with a text field, so the keyboard may open.
+     * @param maxListFraction the tallest a list may be, as a fraction of the screen height.
      */
-    private fun showAsSheet(dialog: AlertDialog, keyboard: Boolean = false) {
+    private fun showAsSheet(
+        dialog: AlertDialog,
+        keyboard: Boolean = false,
+        maxListFraction: Double = SHEET_MAX_LIST_FRACTION
+    ) {
         dialog.window?.apply {
             setGravity(Gravity.BOTTOM)
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -620,12 +627,14 @@ class MainActivity : ComponentActivity() {
         }
 
         // Cap long lists before showing. Capping after the first frame made the sheet appear
-        // tall and then shrink, which looked like it was sliding down.
+        // tall and then shrink, which looked like it was sliding down. create() builds the
+        // dialog's layout first; until then the list has no layout params to cap.
+        dialog.create()
         dialog.listView?.let { listView ->
             listView.divider = null
             listView.isVerticalScrollBarEnabled = false
 
-            val maxHeight = (resources.displayMetrics.heightPixels * SHEET_MAX_LIST_FRACTION).toInt()
+            val maxHeight = (resources.displayMetrics.heightPixels * maxListFraction).toInt()
             if (measureListHeight(listView, maxHeight) > maxHeight) {
                 listView.layoutParams = listView.layoutParams?.apply { height = maxHeight }
             }
@@ -1034,7 +1043,7 @@ class MainActivity : ComponentActivity() {
                 .setNegativeButton(getString(R.string.cancel), null)
                 .create()
 
-            showAsSheet(dialog)
+            showAsSheet(dialog, maxListFraction = MENU_MAX_LIST_FRACTION)
         }
     }
 
@@ -1102,7 +1111,7 @@ class MainActivity : ComponentActivity() {
                 .setNegativeButton(getString(R.string.cancel), null)
 
             val dialog = builder.create()
-            showAsSheet(dialog)
+            showAsSheet(dialog, maxListFraction = MENU_MAX_LIST_FRACTION)
 
             val listView = dialog.listView
 
