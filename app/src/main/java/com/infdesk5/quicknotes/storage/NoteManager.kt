@@ -2,6 +2,8 @@ package com.infdesk5.quicknotes.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 import com.infdesk5.quicknotes.model.Note
 import com.infdesk5.quicknotes.model.NoteMetadata
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +34,8 @@ class NoteManager(
         private const val KEY_SEARCH_CURRENT_HIGHLIGHT = "search_current_highlight"
         private const val KEY_SHOW_KEYBOARD_ON_OPEN = "show_keyboard_on_open_note"
         private const val KEY_SHOW_NOTE_TITLE = "show_note_title"
+        private const val KEY_NOTES_SORT = "notes_sort"
+        private const val KEY_NOTE_CREATED = "note_created"
 
         private const val KEY_LAST_NOTE_ID = "last_note_id"
         private const val KEY_SLOT_SCROLL_X = "slot_scroll_x"
@@ -41,6 +45,16 @@ class NoteManager(
         private const val KEY_LAST_SELECTION_END = "last_selection_end"
 
         private const val DEFAULT_APP_COLOR = 0xFF1E8E3E.toInt()
+        // The default app color, slightly brighter (#409F5B): translucent for every match,
+        // more opaque for the current one.
+        private const val DEFAULT_SEARCH_HIGHLIGHT = 0x80409F5B.toInt()
+        private const val DEFAULT_SEARCH_CURRENT_HIGHLIGHT = 0xCC409F5B.toInt()
+        // Saved current-match colors that mean "follow the search highlight color": the
+        // old pink default and the green default.
+        private val FOLLOWING_CURRENT_HIGHLIGHTS = setOf(
+            0xCCE040FB.toInt(),
+            DEFAULT_SEARCH_CURRENT_HIGHLIGHT
+        )
     }
 
     val localRepo = LocalNoteRepository(context)
@@ -72,6 +86,11 @@ class NoteManager(
         get() = prefs.getBoolean(KEY_SHOW_NOTE_TITLE, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_NOTE_TITLE, value).apply()
 
+    /** Order of the Notes menu: the name of a sort option (see MainActivity.NotesSort). */
+    var notesSort: String?
+        get() = prefs.getString(KEY_NOTES_SORT, null)
+        set(value) = prefs.edit().putString(KEY_NOTES_SORT, value).apply()
+
     var topInsetPercent: Int
         get() = prefs.getInt(KEY_TOP_INSET_PERCENT, 45)
         set(value) = prefs.edit().putInt(KEY_TOP_INSET_PERCENT, value).apply()
@@ -93,12 +112,36 @@ class NoteManager(
         set(value) = prefs.edit().putBoolean(KEY_CLOSE_SETTINGS_ON_SELECT, value).apply()
     
     var searchHighlightColor: Int
-        get() = prefs.getInt(KEY_SEARCH_HIGHLIGHT, 0x809C27B0.toInt())
+        get() = prefs.getInt(KEY_SEARCH_HIGHLIGHT, DEFAULT_SEARCH_HIGHLIGHT)
         set(value) = prefs.edit().putInt(KEY_SEARCH_HIGHLIGHT, value).apply()
 
+    /**
+     * The match the search is on. Unless the user picked their own color, it follows
+     * [searchHighlightColor], made stronger so it stands out from the other matches.
+     */
     var searchCurrentHighlightColor: Int
-        get() = prefs.getInt(KEY_SEARCH_CURRENT_HIGHLIGHT, 0xCCE040FB.toInt())
+        get() {
+            val saved = if (prefs.contains(KEY_SEARCH_CURRENT_HIGHLIGHT)) {
+                prefs.getInt(KEY_SEARCH_CURRENT_HIGHLIGHT, DEFAULT_SEARCH_CURRENT_HIGHLIGHT)
+            } else {
+                null
+            }
+            return if (saved == null || saved in FOLLOWING_CURRENT_HIGHLIGHTS) {
+                strongerHighlight(searchHighlightColor)
+            } else {
+                saved
+            }
+        }
         set(value) = prefs.edit().putInt(KEY_SEARCH_CURRENT_HIGHLIGHT, value).apply()
+
+    private fun strongerHighlight(color: Int): Int {
+        val alpha = Color.alpha(color)
+        return if (alpha < 0xCC) {
+            ColorUtils.setAlphaComponent(color, 0xCC)
+        } else {
+            ColorUtils.blendARGB(color, Color.WHITE, 0.25f)
+        }
+    }
 
     var lastNoteId: String?
         get() = prefs.getString(KEY_LAST_NOTE_ID, null)
@@ -150,12 +193,67 @@ class NoteManager(
         return success
     }
 
-    suspend fun createNote(name: String): Note? = activeRepository.createNote(name)
+    suspend fun createNote(name: String): Note? {
+        val note = activeRepository.createNote(name) ?: return null
+        updateCreatedTimes { it[note.id] = System.currentTimeMillis() }
+        return note
+    }
 
-    suspend fun deleteNote(note: Note): Boolean = activeRepository.deleteNote(note)
+    suspend fun deleteNote(note: Note): Boolean {
+        val deleted = activeRepository.deleteNote(note)
+        if (deleted) updateCreatedTimes { it.remove(note.id) }
+        return deleted
+    }
 
-    suspend fun renameNote(note: Note, newName: String): Boolean =
-        activeRepository.renameNote(note, newName)
+    suspend fun renameNote(note: Note, newName: String): Boolean {
+        val oldId = note.id
+        val renamed = activeRepository.renameNote(note, newName)
+        if (renamed && oldId != note.id) {
+            updateCreatedTimes { times -> times.remove(oldId)?.let { times[note.id] = it } }
+        }
+        return renamed
+    }
+
+    // ===== CREATION TIMES =====
+    // Android doesn't keep a creation date for these files, so the app records one: the
+    // moment it creates a note, or for notes made elsewhere the modification time when the
+    // app first lists them.
+
+    /** Recorded creation times by note id. A note without one counts its modification time. */
+    fun createdTimes(): Map<String, Long> = loadCreatedTimes()
+
+    /** Records a creation time for the [notes] that don't have one yet. */
+    fun rememberCreatedTimes(notes: List<Note>) {
+        val times = loadCreatedTimes()
+        val missing = notes.filter { it.id !in times }
+        if (missing.isEmpty()) return
+
+        missing.forEach { times[it.id] = it.lastModified }
+        saveCreatedTimes(times)
+    }
+
+    private fun updateCreatedTimes(change: (MutableMap<String, Long>) -> Unit) {
+        val times = loadCreatedTimes()
+        change(times)
+        saveCreatedTimes(times)
+    }
+
+    private fun loadCreatedTimes(): MutableMap<String, Long> {
+        val times = mutableMapOf<String, Long>()
+        val json = prefs.getString(KEY_NOTE_CREATED, null) ?: return times
+
+        try {
+            val obj = org.json.JSONObject(json)
+            obj.keys().forEach { key -> times[key] = obj.getLong(key) }
+        } catch (_: Exception) {
+        }
+
+        return times
+    }
+
+    private fun saveCreatedTimes(times: Map<String, Long>) {
+        prefs.edit().putString(KEY_NOTE_CREATED, org.json.JSONObject(times).toString()).apply()
+    }
 
     suspend fun syncNotes(): SyncResult = withContext(Dispatchers.IO) {
         val localNotes = localRepo.listNotes()

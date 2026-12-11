@@ -22,7 +22,7 @@ Every UI change must respect these:
 ./gradlew lint                 # Android lint
 ```
 
-On Windows use `gradlew.bat`. There are no tests in the repo (no `src/test` or `src/androidTest`). The only CI is `.github/workflows/android.yml`, a manually triggered (`workflow_dispatch`) job that builds the **debug** APK and attaches it to a GitHub Release. Releases use the debug build; release signing isn't configured.
+On Windows use `gradlew.bat`. There are no tests in the repo (no `src/test` or `src/androidTest`). The only CI is `.github/workflows/android.yml`, a manually triggered (`workflow_dispatch`) job that builds the **bench** APK (`./gradlew assembleBench`: release-like, optimized, not debuggable) and attaches it to a GitHub Release. CI signs it with the permanent key from the repo secrets `QN_KEYSTORE_BASE64`, `QN_KEYSTORE_PASSWORD`, `QN_KEY_ALIAS`, `QN_KEY_PASSWORD`, so each release installs over the previous one. Without those secrets it falls back to a per-run debug key, which forces an uninstall (and loses local notes). The owner keeps the key outside the repo; never commit it.
 
 ## Architecture
 
@@ -33,6 +33,10 @@ On Windows use `gradlew.bat`. There are no tests in the repo (no `src/test` or `
 - **Undo/redo**: `UndoRedoManager` is edit-based, not snapshot-based. The text watcher records each change as (start, removed, inserted, selection before), and edits merge desktop-style: per word, consecutive backspaces, and keyboard rewrites of the word being composed. A paste, a new line, a selection replace or a cursor move starts a new step. `applyUndoRedoChange()` replaces only the changed range, restores the cursor/selection and scrolls it into view. Any programmatic text change must set `isProgrammaticTextChange` (or use `setTextWithoutWatcher` plus `undoRedo.clear()`), or the undo history goes out of sync.
 - **Settings menu**: `buildSettingsItems()` returns a list of `SettingsItem`(label, `opensPicker`, action). Add or reorder entries there; nothing depends on positions.
 - **Note name bar**: `note_title` is a fixed bar above the scroll view, so it doesn't scroll with the text. It is shown when `NoteManager.showNoteTitle` is on (the default). Tapping it renames the note.
+- **Dialogs are bottom sheets**: every `AlertDialog` is shown through `showAsSheet(dialog, keyboard)`. It places the sheet at the bottom before it appears, shows it with no open/close animation, colors its buttons with the app color and caps long lists. A capped list keeps the lines under the title and above the buttons always visible (`pinSheetDividers`). The look (rounded top, colors, row height) comes from `AppTheme.Sheet` in `values/themes.xml`. New dialogs must go through `showAsSheet` too.
+- **Design tokens**: colors live in `values/colors.xml` (`background` < `surface` < `sheet` < `surface_variant`, plus `outline`, `divider`, `text_*`, `icon`). The user's app color (`NoteManager.appColor`) is the accent at runtime: current slot, note-name dot, scroll thumb and sheet buttons. Use `readableAccent()` for text in the accent. Toolbar icons are vector drawables in `res/drawable/ic_*.xml`.
+- **Notes menu**: its button row has two icons, filter (`showNotesFilterMenu`: a saved sort in `NoteManager.notesSort`, plus a name filter that opening the menu from the toolbar clears) and global search. Android keeps no file creation date, so `NoteManager` records one per note id (set on create, moved on rename, first-seen modification time for notes made elsewhere).
+- **In-note search** highlights only a window of matches around the current one (`HIGHLIGHT_WINDOW_HALF`) and moves just the current-match span on next/previous, so notes with thousands of matches stay fast.
 - **Launcher shortcuts** open a specific note through the `extra_note_id` intent extra, handled in `onCreate`/`onNewIntent`.
 
 ### `helpers/` is currently unused

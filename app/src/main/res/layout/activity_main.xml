@@ -15,17 +15,21 @@
             android:id="@+id/note_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
+            android:minHeight="44dp"
+            android:gravity="center_vertical"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
             android:paddingTop="10dp"
-            android:paddingBottom="10dp"
-            android:textSize="18sp"
-            android:textStyle="bold"
+            android:paddingBottom="11dp"
+            android:drawableStart="@drawable/title_dot"
+            android:drawablePadding="10dp"
+            android:textSize="16sp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.01"
             android:textColor="@color/text_primary"
             android:singleLine="true"
             android:ellipsize="end"
-            android:background="@color/surface"
-            android:elevation="4dp"
+            android:background="@drawable/bar_bottom_divider"
             android:clickable="true"
             android:focusable="true"
             android:visibility="gone" />
@@ -67,24 +71,27 @@
         <LinearLayout
             android:id="@+id/search_bar"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="56dp"
             android:orientation="horizontal"
-            android:background="@color/surface"
-            android:padding="4dp"
+            android:background="@drawable/bar_top_divider"
+            android:paddingStart="10dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="1dp"
             android:visibility="gone"
             android:gravity="center_vertical">
 
             <EditText
                 android:id="@+id/search_input"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="40dp"
                 android:layout_weight="1"
                 android:hint="@string/search_hint"
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_hint"
-                android:textSize="14sp"
-                android:background="@null"
-                android:padding="8dp"
+                android:textSize="15sp"
+                android:background="@drawable/search_field"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
                 android:singleLine="true"
                 android:imeOptions="actionSearch" />
 
@@ -93,163 +100,114 @@
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:minWidth="48dp"
+                android:minWidth="44dp"
                 android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:textSize="12sp"
-                android:textColor="@android:color/white"
+                android:paddingEnd="4dp"
+                android:textSize="13sp"
+                android:fontFamily="sans-serif-medium"
+                android:textColor="@color/text_secondary"
                 android:visibility="gone" />
-            
+
             <ImageButton
                 android:id="@+id/search_prev"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:src="@android:drawable/arrow_up_float"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
+                style="@style/SearchButton"
+                android:src="@drawable/ic_chevron_up"
                 android:contentDescription="@string/previous" />
 
             <ImageButton
                 android:id="@+id/search_next"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:src="@android:drawable/arrow_down_float"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
+                style="@style/SearchButton"
+                android:src="@drawable/ic_chevron_down"
                 android:contentDescription="@string/next" />
 
             <ImageButton
                 android:id="@+id/search_close"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:src="@android:drawable/ic_menu_close_clear_cancel"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
+                style="@style/SearchButton"
+                android:src="@drawable/ic_close"
                 android:contentDescription="@string/close" />
 
         </LinearLayout>
 
-        <!-- Note Slot Bar -->
-        <com.infdesk5.quicknotes.ui.NoteSlotBar
-            android:id="@+id/note_slot_bar"
+        <!-- Bottom dock: slots and toolbar share one surface. -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:background="@color/surface" />
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="1dp"
+            android:background="@drawable/bar_top_divider">
 
-        <!-- Custom Bottom Toolbar -->
-        <Toolbar
-            android:id="@+id/toolbar"
-            android:layout_width="match_parent"
-            android:layout_height="?android:attr/actionBarSize"
-            android:background="@color/surface"
-            android:elevation="4dp"
-            android:theme="@android:style/ThemeOverlay.Material.Dark.ActionBar"
-            android:popupTheme="@android:style/ThemeOverlay.Material.Dark"
-            android:contentInsetStart="0dp"
-            android:contentInsetEnd="0dp"
-            android:contentInsetLeft="0dp"
-            android:contentInsetRight="0dp"
-            android:padding="0dp">
-
-            <LinearLayout
+            <com.infdesk5.quicknotes.ui.NoteSlotBar
+                android:id="@+id/note_slot_bar"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="horizontal">
+                android:layout_height="50dp" />
 
-                <ImageButton
-                    android:id="@+id/btn_save"
-                    android:layout_width="0dp"
+            <Toolbar
+                android:id="@+id/toolbar"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:background="@null"
+                android:theme="@android:style/ThemeOverlay.Material.Dark.ActionBar"
+                android:popupTheme="@android:style/ThemeOverlay.Material.Dark"
+                android:contentInsetStart="0dp"
+                android:contentInsetEnd="0dp"
+                android:contentInsetLeft="0dp"
+                android:contentInsetRight="0dp"
+                android:padding="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:src="@android:drawable/ic_menu_save"
-                    android:scaleType="fitCenter"
-                    android:adjustViewBounds="true"
-                    android:padding="10dp"
-                    android:tint="@android:color/white"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/save" />
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp">
 
-                <ImageButton
-                    android:id="@+id/btn_new"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:src="@android:drawable/ic_menu_add"
-                    android:scaleType="fitCenter"
-                    android:adjustViewBounds="true"
-                    android:padding="10dp"
-                    android:tint="@android:color/white"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/new_note" />
+                    <ImageButton
+                        android:id="@+id/btn_save"
+                        style="@style/DockButton"
+                        android:src="@drawable/ic_save"
+                        android:contentDescription="@string/save" />
 
-                <ImageButton
-                    android:id="@+id/btn_search_note"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:src="@android:drawable/ic_menu_search"
-                    android:scaleType="fitCenter"
-                    android:adjustViewBounds="true"
-                    android:padding="10dp"
-                    android:tint="@android:color/white"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/search_in_note" />
+                    <ImageButton
+                        android:id="@+id/btn_new"
+                        style="@style/DockButton"
+                        android:src="@drawable/ic_add"
+                        android:contentDescription="@string/new_note" />
 
-                <TextView
-                    android:id="@+id/btn_notes"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="@string/notes"
-                    android:textColor="@android:color/white"
-                    android:textSize="11sp"
-                    android:maxLines="1"
-                    android:ellipsize="none"
-                    android:padding="4dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:clickable="true"
-                    android:focusable="true" />
+                    <ImageButton
+                        android:id="@+id/btn_search_note"
+                        style="@style/DockButton"
+                        android:src="@drawable/ic_search"
+                        android:contentDescription="@string/search_in_note" />
 
-                <ImageButton
-                    android:id="@+id/btn_undo"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:src="@drawable/ic_undo"
-                    android:scaleType="fitCenter"
-                    android:adjustViewBounds="true"
-                    android:padding="10dp"
-                    android:tint="@android:color/white"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/undo" />
+                    <ImageButton
+                        android:id="@+id/btn_notes"
+                        style="@style/DockButton"
+                        android:src="@drawable/ic_notes"
+                        android:contentDescription="@string/notes" />
 
-                <ImageButton
-                    android:id="@+id/btn_redo"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:src="@drawable/ic_redo"
-                    android:scaleType="fitCenter"
-                    android:adjustViewBounds="true"
-                    android:padding="10dp"
-                    android:tint="@android:color/white"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/redo" />
+                    <ImageButton
+                        android:id="@+id/btn_undo"
+                        style="@style/DockButton"
+                        android:src="@drawable/ic_undo"
+                        android:contentDescription="@string/undo" />
 
-                <ImageButton
-                    android:id="@+id/btn_settings"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:src="@android:drawable/ic_menu_manage"
-                    android:scaleType="fitCenter"
-                    android:adjustViewBounds="true"
-                    android:padding="10dp"
-                    android:tint="@android:color/white"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/settings" />
+                    <ImageButton
+                        android:id="@+id/btn_redo"
+                        style="@style/DockButton"
+                        android:src="@drawable/ic_redo"
+                        android:contentDescription="@string/redo" />
 
-            </LinearLayout>
+                    <ImageButton
+                        android:id="@+id/btn_settings"
+                        style="@style/DockButton"
+                        android:src="@drawable/ic_settings"
+                        android:contentDescription="@string/settings" />
 
-        </Toolbar>
+                </LinearLayout>
+
+            </Toolbar>
+
+        </LinearLayout>
 
     </LinearLayout>
 

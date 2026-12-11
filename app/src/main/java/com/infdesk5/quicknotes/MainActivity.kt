@@ -60,6 +60,13 @@ class MainActivity : ComponentActivity() {
         private const val AUTOSAVE_DELAY_MS = 700L
         private const val SCROLL_TO_END_TIMEOUT_MS = 1200L
         private const val MAX_TOP_INSET_PERCENT = 90
+        private const val SHEET_MAX_LIST_FRACTION = 0.45
+        /** Settings, Notes and the new-slot picker stay shorter, as before the redesign. */
+        private const val MENU_MAX_LIST_FRACTION = 0.40
+        /** Matches highlighted on each side of the current one during an in-note search. */
+        private const val HIGHLIGHT_WINDOW_HALF = 150
+        /** Rebuild the highlight window when the current match gets this close to its edge. */
+        private const val HIGHLIGHT_WINDOW_MARGIN = 30
         private const val EXTRA_NOTE_ID = "extra_note_id"
     }
 
@@ -114,6 +121,15 @@ class MainActivity : ComponentActivity() {
     private var searchMatches = mutableListOf<SearchMatch>()
     private var currentSearchIndex = 0
     private var currentSearchQuery = ""
+
+    // In-note search highlights cover only a window of matches around the current one, so
+    // a search with thousands of matches stays fast. Normal spans by match index:
+    private val searchSpans = HashMap<Int, BackgroundColorSpan>()
+    private var highlightWindow = IntRange.EMPTY
+    private var currentMatchSpan: BackgroundColorSpan? = null
+    private var currentMatchSpanIndex = -1
+    /** The editor's own selection color, restored when the search closes. */
+    private val defaultSelectionColor by lazy { editText.highlightColor }
     private var searchCount: TextView? = null
 
     private var suppressNextOpenNoteKeyboard = false
@@ -559,16 +575,7 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(getString(R.string.cancel), null)
 
         val dialog = builder.create()
-        dialog.show()
-
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        dialog.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-        )
+        showAsSheet(dialog, maxListFraction = MENU_MAX_LIST_FRACTION)
 
         val listView = dialog.listView
 
@@ -605,21 +612,179 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Same height limit as the Notes menu.
-        val maxHeight = (resources.displayMetrics.heightPixels * 0.40).toInt()
-        listView?.post {
-            if (listView.height > maxHeight) {
-                val lp = listView.layoutParams
-                if (lp != null) {
-                    lp.height = maxHeight
-                    listView.layoutParams = lp
-                    listView.requestLayout()
-                }
-            }
-        }
     }
 
     // ===== BOTTOM DIALOG HELPER =====
+
+    /**
+     * Shows [dialog] as a bottom sheet: full width, attached to the bottom edge and placed
+     * there before it appears, without any open/close animation (see AppTheme.Sheet).
+     * Long lists are capped so the sheet stays within thumb reach.
+     *
+     * @param keyboard true for sheets with a text field, so the keyboard may open.
+     * @param maxListFraction the tallest a list may be, as a fraction of the screen height.
+     */
+    private fun showAsSheet(
+        dialog: AlertDialog,
+        keyboard: Boolean = false,
+        maxListFraction: Double = SHEET_MAX_LIST_FRACTION
+    ) {
+        dialog.window?.apply {
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setWindowAnimations(R.style.SheetNoAnimation)
+
+            if (!keyboard) {
+                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            }
+        }
+
+        // Cap long lists before showing. Capping after the first frame made the sheet appear
+        // tall and then shrink, which looked like it was sliding down. create() builds the
+        // dialog's layout first; until then the list has no layout params to cap.
+        dialog.create()
+        dialog.listView?.let { listView ->
+            listView.divider = null
+            listView.isVerticalScrollBarEnabled = false
+
+            val maxHeight = (resources.displayMetrics.heightPixels * maxListFraction).toInt()
+            if (measureListHeight(listView, maxHeight) > maxHeight) {
+                listView.layoutParams = listView.layoutParams?.apply { height = maxHeight }
+                pinSheetDividers(dialog, listView)
+            }
+        }
+
+        dialog.show()
+
+        // Some versions reset the size while showing; keep it full width.
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        // Buttons follow the app color.
+        listOf(
+            AlertDialog.BUTTON_POSITIVE,
+            AlertDialog.BUTTON_NEGATIVE,
+            AlertDialog.BUTTON_NEUTRAL
+        ).forEach { which ->
+            dialog.getButton(which)?.setTextColor(
+                if (which == AlertDialog.BUTTON_NEGATIVE) {
+                    ContextCompat.getColor(this, R.color.text_secondary)
+                } else {
+                    readableAccent()
+                }
+            )
+        }
+    }
+
+    /**
+     * Keeps the lines between a scrolling list and the sheet's title and buttons always
+     * visible. Android's own lines hide when the list reaches its top or bottom, so they are
+     * turned off and the same lines are drawn on the list's edges instead.
+     */
+    private fun pinSheetDividers(dialog: AlertDialog, listView: android.widget.ListView) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M) return
+
+        fun frameworkView(name: String): View? {
+            val id = resources.getIdentifier(name, "id", "android")
+            return if (id != 0) dialog.findViewById(id) else null
+        }
+
+        val hasTitle = frameworkView("topPanel")?.visibility == View.VISIBLE
+        val hasButtons = frameworkView("buttonPanel")?.visibility == View.VISIBLE
+        if (!hasTitle && !hasButtons) return
+
+        // Turn off Android's lines, both kinds it may use, and the overscroll glow/stretch,
+        // which drew over the lines at the list's ends.
+        listView.scrollIndicators = 0
+        listView.overScrollMode = View.OVER_SCROLL_NEVER
+        frameworkView("scrollIndicatorUp")?.alpha = 0f
+        frameworkView("scrollIndicatorDown")?.alpha = 0f
+
+        listView.foreground = EdgeLinesDrawable(
+            color = ContextCompat.getColor(this, R.color.sheet_divider),
+            thickness = dp(1),
+            top = hasTitle,
+            bottom = hasButtons
+        )
+    }
+
+    /** Draws a line along the top and/or bottom edge of its bounds. */
+    private class EdgeLinesDrawable(
+        color: Int,
+        private val thickness: Int,
+        private val top: Boolean,
+        private val bottom: Boolean
+    ) : android.graphics.drawable.Drawable() {
+        private val paint = Paint().apply { this.color = color }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (top) {
+                canvas.drawRect(
+                    b.left.toFloat(), b.top.toFloat(),
+                    b.right.toFloat(), (b.top + thickness).toFloat(), paint
+                )
+            }
+            if (bottom) {
+                canvas.drawRect(
+                    b.left.toFloat(), (b.bottom - thickness).toFloat(),
+                    b.right.toFloat(), b.bottom.toFloat(), paint
+                )
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /** Height of the list's rows at full sheet width, stopping once it passes [limit]. */
+    private fun measureListHeight(listView: android.widget.ListView, limit: Int): Int {
+        val adapter = listView.adapter ?: return 0
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(
+            resources.displayMetrics.widthPixels,
+            View.MeasureSpec.AT_MOST
+        )
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+
+        var total = 0
+        for (position in 0 until adapter.count) {
+            val row = adapter.getView(position, null, listView)
+            if (row.layoutParams == null) {
+                row.layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            row.measure(widthSpec, heightSpec)
+            total += row.measuredHeight
+            if (total > limit) break
+        }
+
+        return total
+    }
+
+    /** The app color, lightened when it is too dark to read on the dark sheets. */
+    private fun readableAccent(): Int = readableOnSheet(noteManager.appColor)
+
+    /** [base] made opaque, and lightened when it is too dark to read on the dark sheets. */
+    private fun readableOnSheet(base: Int): Int {
+        val color = androidx.core.graphics.ColorUtils.setAlphaComponent(base, 0xFF)
+        return if (androidx.core.graphics.ColorUtils.calculateLuminance(color) < 0.12) {
+            androidx.core.graphics.ColorUtils.blendARGB(color, Color.WHITE, 0.45f)
+        } else {
+            color
+        }
+    }
 
     private fun showBottomDialog(
         title: String,
@@ -639,13 +804,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val dialog = builder.create()
-        dialog.show()
-
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        showAsSheet(dialog, keyboard = true)
     }
 
     private fun showBottomDialogSimple(
@@ -661,37 +820,15 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(getString(R.string.cancel), null)
 
         val dialog = builder.create()
-        dialog.show()
+        showAsSheet(dialog)
 
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        dialog.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-        )
-
-        // Keep the dialog inside easy thumb reach.
-        val maxHeight = (resources.displayMetrics.heightPixels * 0.45).toInt()
-        val listView = dialog.listView
-
-        listView?.post {
-            if (listView.height > maxHeight) {
-                val lp = listView.layoutParams
-                if (lp != null) {
-                    lp.height = maxHeight
-                    listView.layoutParams = lp
-                    listView.requestLayout()
-                }
-            }
-        }
     }
 
     // ===== NOTE MANAGEMENT =====
 
     private suspend fun refreshNotes() {
         val rawNotes = noteManager.listNotes()
+        noteManager.rememberCreatedTimes(rawNotes)
         val metaEntries = noteManager.metadata.notes
 
         val orderedNotes = mutableListOf<Note>()
@@ -993,30 +1130,7 @@ class MainActivity : ComponentActivity() {
                 .setNegativeButton(getString(R.string.cancel), null)
                 .create()
 
-            dialog.show()
-
-            dialog.window?.setGravity(Gravity.BOTTOM)
-            dialog.window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            dialog.window?.setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-            )
-
-            // Same height limit as the Notes menu.
-            val listView = dialog.listView
-            val maxHeight = (resources.displayMetrics.heightPixels * 0.40).toInt()
-            listView?.post {
-                if (listView.height > maxHeight) {
-                    val lp = listView.layoutParams
-                    if (lp != null) {
-                        lp.height = maxHeight
-                        listView.layoutParams = lp
-                        listView.requestLayout()
-                    }
-                }
-            }
+            showAsSheet(dialog, maxListFraction = MENU_MAX_LIST_FRACTION)
         }
     }
 
@@ -1059,64 +1173,189 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showNotesMenu() {
+    /** Orders the Notes menu can use. The choice is saved; the first is the default. */
+    private enum class NotesSort(val labelRes: Int) {
+        MODIFIED_NEWEST(R.string.sort_modified_newest),
+        MODIFIED_OLDEST(R.string.sort_modified_oldest),
+        CREATED_NEWEST(R.string.sort_created_newest),
+        CREATED_OLDEST(R.string.sort_created_oldest),
+        NAME_AZ(R.string.sort_name_az),
+        NAME_ZA(R.string.sort_name_za),
+        SLOT_ORDER(R.string.sort_slot_order)
+    }
+
+    /** Text the Notes menu keeps note names to. Opening the menu from the toolbar clears it. */
+    private var notesNameFilter = ""
+
+    private fun currentNotesSort(): NotesSort =
+        NotesSort.values().firstOrNull { it.name == noteManager.notesSort } ?: NotesSort.MODIFIED_NEWEST
+
+    private fun sortForNotesMenu(notes: List<Note>): List<Note> {
+        val byName = compareBy(String.CASE_INSENSITIVE_ORDER) { note: Note -> note.displayName }
+
+        return when (currentNotesSort()) {
+            NotesSort.MODIFIED_NEWEST -> notes.sortedByDescending { it.lastModified }
+            NotesSort.MODIFIED_OLDEST -> notes.sortedBy { it.lastModified }
+            NotesSort.CREATED_NEWEST, NotesSort.CREATED_OLDEST -> {
+                val created = noteManager.createdTimes()
+                val sorted = notes.sortedBy { created[it.id] ?: it.lastModified }
+                if (currentNotesSort() == NotesSort.CREATED_NEWEST) sorted.reversed() else sorted
+            }
+            NotesSort.NAME_AZ -> notes.sortedWith(byName)
+            NotesSort.NAME_ZA -> notes.sortedWith(byName.reversed())
+            NotesSort.SLOT_ORDER -> {
+                val order = allNotes.withIndex().associate { (i, note) -> note.id to i }
+                notes.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+            }
+        }
+    }
+
+    /** @param fromToolbar true when the user opens the menu, which clears the name filter. */
+    private fun showNotesMenu(fromToolbar: Boolean = true) {
+        if (fromToolbar) notesNameFilter = ""
         hideKeyboard()
 
         lifecycleScope.launch {
             saveCurrentNoteNow()
 
-            val notes = noteManager.listNotes()
-            if (notes.isEmpty()) {
+            val allListed = noteManager.listNotes()
+            if (allListed.isEmpty()) {
                 toast(getString(R.string.no_notes_found))
                 return@launch
             }
+            noteManager.rememberCreatedTimes(allListed)
 
+            val filter = notesNameFilter
+            val notes = sortForNotesMenu(allListed).filter {
+                filter.isEmpty() || it.displayName.contains(filter, ignoreCase = true)
+            }
             val names = notes.map { it.displayName }.toTypedArray()
 
             val builder = AlertDialog.Builder(this@MainActivity)
-                .setTitle(getString(R.string.notes))
-                .setItems(names) { _, which ->
-                    lifecycleScope.launch { openNote(notes[which]) }
-                }
-                .setNeutralButton(getString(R.string.search_all_notes)) { _, _ ->
-                    showCrossNoteSearch()
-                }
+                .setTitle(
+                    if (filter.isEmpty()) getString(R.string.notes)
+                    else getString(R.string.notes_named, filter, notes.size)
+                )
                 .setNegativeButton(getString(R.string.cancel), null)
 
+            if (notes.isEmpty()) {
+                builder.setMessage(getString(R.string.no_matching_notes))
+            } else {
+                builder.setItems(names) { _, which ->
+                    lifecycleScope.launch { openNote(notes[which]) }
+                }
+            }
+
             val dialog = builder.create()
-            dialog.show()
+            showAsSheet(dialog, maxListFraction = MENU_MAX_LIST_FRACTION)
 
-            dialog.window?.setGravity(Gravity.BOTTOM)
-            dialog.window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+            // Filter and global search as icons at the left of the button row.
+            val filterActive = filter.isNotEmpty() || currentNotesSort() != NotesSort.MODIFIED_NEWEST
+            addSheetIconButtons(
+                dialog,
+                listOf(
+                    SheetIcon(R.drawable.ic_filter, R.string.filter_notes, filterActive) {
+                        dialog.dismiss()
+                        showNotesFilterMenu()
+                    },
+                    SheetIcon(R.drawable.ic_search, R.string.search_all_notes, false) {
+                        dialog.dismiss()
+                        showCrossNoteSearch()
+                    }
+                )
             )
-            dialog.window?.setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-            )
-
-            val listView = dialog.listView
 
             // Long press to open note options.
-            listView?.setOnItemLongClickListener { _, _, position, _ ->
+            dialog.listView?.setOnItemLongClickListener { _, _, position, _ ->
                 dialog.dismiss()
                 showNoteOptionsDialog(notes[position])
                 true
             }
-
-            // Limit the list height to 40% of the screen, like the settings menu.
-            val maxHeight = (resources.displayMetrics.heightPixels * 0.40).toInt()
-            listView?.post {
-                if (listView.height > maxHeight) {
-                    val lp = listView.layoutParams
-                    if (lp != null) {
-                        lp.height = maxHeight
-                        listView.layoutParams = lp
-                        listView.requestLayout()
-                    }
-                }
-            }
         }
+    }
+
+    private class SheetIcon(
+        val icon: Int,
+        val description: Int,
+        val active: Boolean,
+        val onClick: () -> Unit
+    )
+
+    /**
+     * Puts [icons] at the start of a shown sheet's button row, where the neutral button
+     * would be. Active icons take the app color.
+     */
+    private fun addSheetIconButtons(dialog: AlertDialog, icons: List<SheetIcon>) {
+        val anchor = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            ?: dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            ?: return
+        val row = anchor.parent as? ViewGroup ?: return
+        var position = row.indexOfChild(anchor)
+
+        val ripple = TypedValue().also {
+            dialog.context.theme.resolveAttribute(
+                android.R.attr.selectableItemBackgroundBorderless, it, true
+            )
+        }.resourceId
+
+        for (icon in icons) {
+            val button = ImageButton(dialog.context).apply {
+                setImageResource(icon.icon)
+                imageTintList = android.content.res.ColorStateList.valueOf(
+                    if (icon.active) readableAccent()
+                    else ContextCompat.getColor(this@MainActivity, R.color.icon)
+                )
+                if (ripple != 0) setBackgroundResource(ripple) else background = null
+                contentDescription = getString(icon.description)
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                setOnClickListener { icon.onClick() }
+            }
+            row.addView(button, position++)
+        }
+    }
+
+    /** Sort choices for the Notes menu, plus a name filter. Each choice returns to the menu. */
+    private fun showNotesFilterMenu() {
+        val sorts = NotesSort.values()
+        val labels = sorts.map { getString(it.labelRes) }.toTypedArray()
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.filter_notes))
+            .setSingleChoiceItems(labels, sorts.indexOf(currentNotesSort())) { dialog, which ->
+                noteManager.notesSort = sorts[which].name
+                dialog.dismiss()
+                showNotesMenu(fromToolbar = false)
+            }
+            .setNeutralButton(getString(R.string.by_name)) { _, _ -> showNotesNameFilter() }
+            .setNegativeButton(getString(R.string.back)) { _, _ -> showNotesMenu(fromToolbar = false) }
+            .create()
+
+        showAsSheet(dialog)
+    }
+
+    /** Asks for text the note names must contain; an empty field shows every note again. */
+    private fun showNotesNameFilter() {
+        val input = EditText(this)
+        input.hint = getString(R.string.name_contains)
+        input.setSingleLine()
+        input.setText(notesNameFilter)
+        input.setSelection(input.text.length)
+
+        showBottomDialog(
+            getString(R.string.by_name),
+            wrapInPadding(input),
+            getString(R.string.ok)
+        ) {
+            notesNameFilter = input.text.toString().trim()
+            showNotesMenu(fromToolbar = false)
+        }
+
+        input.postDelayed({
+            input.requestFocus()
+            showKeyboardFor(input)
+        }, 300)
     }
 
     private fun showNoteOptionsDialog(note: Note) {
@@ -1213,9 +1452,7 @@ class MainActivity : ComponentActivity() {
             }
             .setNegativeButton(getString(R.string.cancel), null)
 
-        val dialog = builder.create()
-        dialog.show()
-        dialog.window?.setGravity(Gravity.BOTTOM)
+        showAsSheet(builder.create())
     }
 
     private fun renameNote(note: Note) {
@@ -1337,6 +1574,18 @@ class MainActivity : ComponentActivity() {
 
             override fun afterTextChanged(s: Editable?) {}
         })
+
+        // The search field doesn't open the keyboard on focus (it stays closed when opening a
+        // global search result), so a tap opens it, also after the user closed it.
+        searchInput.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                searchInput.post {
+                    if (!searchInput.hasFocus()) searchInput.requestFocus()
+                    showKeyboardFor(searchInput)
+                }
+            }
+            false
+        }
     }
 
     private fun showInNoteSearch() {
@@ -1352,6 +1601,7 @@ class MainActivity : ComponentActivity() {
         noteSlotBar.visibility = View.VISIBLE
         searchInput.text.clear()
         clearSearchHighlights()
+        editText.highlightColor = defaultSelectionColor
         hideKeyboard()
         editText.requestFocus()
 
@@ -1486,31 +1736,67 @@ class MainActivity : ComponentActivity() {
         val spannable = editText.text as? Spannable ?: return
         if (searchMatches.isEmpty() || currentSearchIndex >= searchMatches.size) return
 
+        val index = currentSearchIndex
         val currentColor = noteManager.searchCurrentHighlightColor
-        val normalColor = noteManager.searchHighlightColor
 
-        for ((i, match) in searchMatches.withIndex()) {
-            val color = if (i == currentSearchIndex) currentColor else normalColor
-
-            spannable.setSpan(
-                BackgroundColorSpan(color),
-                match.start,
-                match.start + match.length,
-                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
+        // The current match is also selected; color that selection the same way. Reading
+        // defaultSelectionColor first keeps the editor's own color for when search closes.
+        if (editText.highlightColor != currentColor && defaultSelectionColor != currentColor) {
+            editText.highlightColor = currentColor
         }
+
+        val nearWindowEdge =
+            (index - highlightWindow.first < HIGHLIGHT_WINDOW_MARGIN && highlightWindow.first > 0) ||
+                (highlightWindow.last - index < HIGHLIGHT_WINDOW_MARGIN &&
+                    highlightWindow.last < searchMatches.lastIndex)
+
+        if (index !in highlightWindow || nearWindowEdge) {
+            clearSearchHighlights()
+
+            highlightWindow = (index - HIGHLIGHT_WINDOW_HALF).coerceAtLeast(0)..
+                (index + HIGHLIGHT_WINDOW_HALF).coerceAtMost(searchMatches.lastIndex)
+
+            for (i in highlightWindow) {
+                addSearchSpan(spannable, i, noteManager.searchHighlightColor)?.let { searchSpans[i] = it }
+            }
+        }
+
+        if (currentMatchSpanIndex == index) return
+
+        // Give the previous current match its normal color back, then mark the new one.
+        currentMatchSpan?.let { spannable.removeSpan(it) }
+        if (currentMatchSpanIndex in highlightWindow) {
+            addSearchSpan(spannable, currentMatchSpanIndex, noteManager.searchHighlightColor)
+                ?.let { searchSpans[currentMatchSpanIndex] = it }
+        }
+
+        searchSpans.remove(index)?.let { spannable.removeSpan(it) }
+        currentMatchSpan = addSearchSpan(spannable, index, currentColor)
+        currentMatchSpanIndex = index
+    }
+
+    private fun addSearchSpan(spannable: Spannable, matchIndex: Int, color: Int): BackgroundColorSpan? {
+        val match = searchMatches.getOrNull(matchIndex) ?: return null
+        val end = match.start + match.length
+        if (match.start < 0 || end > spannable.length) return null
+
+        val span = BackgroundColorSpan(color)
+        spannable.setSpan(span, match.start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return span
     }
 
     private fun clearSearchHighlights() {
-        val spannable = editText.text as? Spannable ?: return
+        val spannable = editText.text as? Spannable
 
-        spannable.getSpans(
-            0,
-            spannable.length,
-            BackgroundColorSpan::class.java
-        ).forEach {
-            spannable.removeSpan(it)
+        if (spannable != null) {
+            searchSpans.values.forEach { spannable.removeSpan(it) }
+            currentMatchSpan?.let { spannable.removeSpan(it) }
         }
+
+        searchSpans.clear()
+        currentMatchSpan = null
+        currentMatchSpanIndex = -1
+        highlightWindow = IntRange.EMPTY
     }
 
     private fun showCrossNoteSearch() {
@@ -1529,16 +1815,7 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(getString(R.string.cancel), null)
             .create()
 
-        dialog.show()
-
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        dialog.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-        )
+        showAsSheet(dialog, keyboard = true)
 
         input.postDelayed({
             input.requestFocus()
@@ -1635,7 +1912,7 @@ class MainActivity : ComponentActivity() {
 
             rootLayout.postDelayed({
                 hideKeyboard()
-                showGlobalSearchResultsDialog(query, results)
+                showGlobalSearchResultsDialog(query, parsed.terms, results)
             }, 150)
         }
     }
@@ -1712,8 +1989,12 @@ class MainActivity : ComponentActivity() {
 
     private fun showGlobalSearchResultsDialog(
         query: String,
+        terms: List<String>,
         results: List<GlobalSearchResult>
     ) {
+        // Same color as the in-note search highlight (Settings), as readable text.
+        val highlightColor = readableOnSheet(noteManager.searchHighlightColor)
+
         val adapter = object : BaseAdapter() {
             override fun getCount(): Int = results.size
 
@@ -1731,16 +2012,18 @@ class MainActivity : ComponentActivity() {
                 val text2 = view.findViewById<TextView>(android.R.id.text2)
 
                 text1?.text = item.note.displayName
-                text2?.text = item.snippet
+                text2?.text = highlightTerms(item.snippet, terms, highlightColor)
 
-                // Title uses the app/theme color, normally green.
-                text1?.setTextColor(noteManager.appColor)
-
-                // Snippet remains white for readability.
-                text2?.setTextColor(Color.WHITE)
+                // Note name in the app color, snippet in a softer text color.
+                text1?.setTextColor(readableAccent())
+                text2?.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
 
                 text1?.textSize = 15f
                 text2?.textSize = 13f
+                text1?.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+
+                val padding = dp(24)
+                view.setPadding(padding, dp(10), padding, dp(10))
 
                 if (text1 != null) {
                     text1.maxLines = 1
@@ -1770,30 +2053,33 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(getString(R.string.cancel), null)
 
         val dialog = builder.create()
-        dialog.show()
+        showAsSheet(dialog)
 
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        dialog.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-        )
+    }
 
-        // Keep the results list inside easy thumb reach.
-        val maxHeight = (resources.displayMetrics.heightPixels * 0.45).toInt()
-        dialog.listView?.post {
-            val listView = dialog.listView
-            if (listView != null && listView.height > maxHeight) {
-                val lp = listView.layoutParams
-                if (lp != null) {
-                    lp.height = maxHeight
-                    listView.layoutParams = lp
-                    listView.requestLayout()
-                }
+    /** [text] with every case-insensitive occurrence of [terms] in [color] and bold. */
+    private fun highlightTerms(text: String, terms: List<String>, color: Int): CharSequence {
+        val spannable = android.text.SpannableString(text)
+
+        for (term in terms) {
+            if (term.isBlank()) continue
+            var index = text.indexOf(term, ignoreCase = true)
+
+            while (index >= 0) {
+                val end = index + term.length
+                spannable.setSpan(
+                    android.text.style.ForegroundColorSpan(color),
+                    index, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                spannable.setSpan(
+                    android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    index, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                index = text.indexOf(term, end, ignoreCase = true)
             }
         }
+
+        return spannable
     }
 
     private fun openGlobalSearchResult(
@@ -2127,12 +2413,17 @@ class MainActivity : ComponentActivity() {
                 val color = Color.parseColor(input.text.toString().trim())
 
                 if (isCurrent) {
-                    noteManager.searchCurrentHighlightColor = color
+                    // Saving the shown color unchanged keeps it following the highlight color.
+                    if (color != noteManager.searchCurrentHighlightColor) {
+                        noteManager.searchCurrentHighlightColor = color
+                    }
                 } else {
                     noteManager.searchHighlightColor = color
                 }
 
                 if (searchBar.visibility == View.VISIBLE && currentSearchQuery.isNotEmpty()) {
+                    // Redraw every highlight in the new colors.
+                    clearSearchHighlights()
                     highlightCurrentMatch()
                 }
             } catch (e: Exception) {
@@ -2194,6 +2485,7 @@ class MainActivity : ComponentActivity() {
 
     private fun applyAppColor() {
         findViewById<View>(R.id.scroll_thumb)?.background?.setTint(noteManager.appColor)
+        noteTitle.compoundDrawablesRelative[0]?.mutate()?.setTint(noteManager.appColor)
     }
 
     // ===== CORE LOGIC =====

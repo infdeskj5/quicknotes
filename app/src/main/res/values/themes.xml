@@ -2,19 +2,87 @@
 
     <style name="AppTheme.Base" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorPrimary">@color/surface</item>
-        <item name="android:colorPrimaryDark">@color/background</item>
-        <item name="android:colorAccent">#8AB4F8</item>
+        <item name="android:colorPrimaryDark">@color/surface</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorControlNormal">@color/text_secondary</item>
+        <item name="android:colorControlHighlight">#1FFFFFFF</item>
 
         <item name="android:windowBackground">@color/background</item>
         <item name="android:colorBackground">@color/background</item>
 
         <item name="android:textColorPrimary">@color/text_primary</item>
-        <item name="android:textColorSecondary">#BDBDBD</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorHint">@color/text_hint</item>
+        <item name="android:textColorHighlight">#552EA05A</item>
 
-        <item name="android:statusBarColor">@color/background</item>
-        <item name="android:navigationBarColor">@color/background</item>
+        <!-- The note name bar and the bottom dock blend into the system bars. -->
+        <item name="android:statusBarColor">@color/surface</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+
+        <!-- Every dialog is a bottom sheet. -->
+        <item name="android:alertDialogTheme">@style/AppTheme.Sheet</item>
     </style>
 
     <style name="AppTheme" parent="AppTheme.Base" />
+
+    <!--
+        Bottom sheet look for all AlertDialogs: full width, rounded top corners,
+        attached to the bottom edge and shown without any open/close animation.
+        MainActivity.showAsSheet() puts them at the bottom.
+    -->
+    <style name="AppTheme.Sheet" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/sheet_background</item>
+        <item name="android:windowAnimationStyle">@style/SheetNoAnimation</item>
+        <item name="android:windowMinWidthMajor">100%</item>
+        <item name="android:windowMinWidthMinor">100%</item>
+        <item name="android:backgroundDimAmount">0.5</item>
+
+        <item name="android:colorBackground">@color/sheet</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorControlNormal">@color/text_secondary</item>
+        <item name="android:colorControlHighlight">#1FFFFFFF</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorHint">@color/text_hint</item>
+        <item name="android:textColorAlertDialogListItem">@color/text_primary</item>
+
+        <item name="android:listPreferredItemHeightSmall">52dp</item>
+        <item name="android:listPreferredItemPaddingLeft">24dp</item>
+        <item name="android:listPreferredItemPaddingRight">24dp</item>
+        <item name="android:listPreferredItemPaddingStart">24dp</item>
+        <item name="android:listPreferredItemPaddingEnd">24dp</item>
+
+        <item name="android:buttonBarButtonStyle">@style/SheetButton</item>
+    </style>
+
+    <style name="SheetNoAnimation">
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@null</item>
+    </style>
+
+    <style name="SheetButton" parent="android:Widget.Material.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <!-- Bottom toolbar buttons. -->
+    <style name="DockButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:tint">@color/icon</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+    </style>
+
+    <!-- Search bar buttons. -->
+    <style name="SearchButton">
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:tint">@color/icon</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+    </style>
 
 </resources>
