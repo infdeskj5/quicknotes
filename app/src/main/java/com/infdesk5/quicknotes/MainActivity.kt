@@ -37,6 +37,7 @@ import android.widget.Toolbar
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
@@ -63,6 +64,15 @@ class MainActivity : ComponentActivity() {
         private const val SHEET_MAX_LIST_FRACTION = 0.45
         /** Settings, Notes and the new-slot picker stay shorter, as before the redesign. */
         private const val MENU_MAX_LIST_FRACTION = 0.40
+
+        /** Swatches in the color settings, first the default app green. */
+        private val COLOR_PALETTE = intArrayOf(
+            0xFF1E8E3E.toInt(), 0xFF00BFA5.toInt(), 0xFF00ACC1.toInt(), 0xFF1E88E5.toInt(),
+            0xFF3949AB.toInt(), 0xFF7E57C2.toInt(), 0xFFAB47BC.toInt(), 0xFFEC407A.toInt(),
+            0xFFE53935.toInt(), 0xFFFF7043.toInt(), 0xFFFB8C00.toInt(), 0xFFFDD835.toInt(),
+            0xFFC0CA33.toInt(), 0xFF8D6E63.toInt(), 0xFF78909C.toInt(), 0xFFBDBDBD.toInt()
+        )
+        private const val PALETTE_COLUMNS = 8
         /** Matches highlighted on each side of the current one during an in-note search. */
         private const val HIGHLIGHT_WINDOW_HALF = 150
         /** Rebuild the highlight window when the current match gets this close to its edge. */
@@ -791,7 +801,7 @@ class MainActivity : ComponentActivity() {
         view: View,
         positiveText: String? = null,
         onPositive: (() -> Unit)? = null
-    ) {
+    ): AlertDialog {
         val builder = AlertDialog.Builder(this)
             .setTitle(title)
             .setView(view)
@@ -805,6 +815,7 @@ class MainActivity : ComponentActivity() {
 
         val dialog = builder.create()
         showAsSheet(dialog, keyboard = true)
+        return dialog
     }
 
     private fun showBottomDialogSimple(
@@ -2373,15 +2384,25 @@ class MainActivity : ComponentActivity() {
         input.setText(String.format("#%06X", 0xFFFFFF and noteManager.appColor))
         input.setSelection(input.text.length)
 
-        showBottomDialog(
+        fun save(color: Int) {
+            noteManager.appColor = ColorUtils.setAlphaComponent(color, 0xFF)
+            applyAppColor()
+            updateSlotBar()
+        }
+
+        lateinit var dialog: AlertDialog
+        val picker = colorPickerView(input, noteManager.appColor) { color ->
+            save(color)
+            dialog.dismiss()
+        }
+
+        dialog = showBottomDialog(
             getString(R.string.app_color),
-            wrapInPadding(input),
+            picker,
             getString(R.string.save)
         ) {
             try {
-                noteManager.appColor = Color.parseColor(input.text.toString().trim())
-                applyAppColor()
-                updateSlotBar()
+                save(Color.parseColor(input.text.toString().trim()))
             } catch (e: Exception) {
                 toast("Invalid color format")
             }
@@ -2401,35 +2422,103 @@ class MainActivity : ComponentActivity() {
         input.setText(String.format("#%08X", currentColor))
         input.setSelection(input.text.length)
 
-        showBottomDialog(
+        fun save(color: Int) {
+            if (isCurrent) {
+                // Saving the shown color unchanged keeps it following the highlight color.
+                if (color != noteManager.searchCurrentHighlightColor) {
+                    noteManager.searchCurrentHighlightColor = color
+                }
+            } else {
+                noteManager.searchHighlightColor = color
+            }
+
+            if (searchBar.visibility == View.VISIBLE && currentSearchQuery.isNotEmpty()) {
+                // Redraw every highlight in the new colors.
+                clearSearchHighlights()
+                highlightCurrentMatch()
+            }
+        }
+
+        // Palette colors are see-through like the defaults, so the text stays readable:
+        // lighter for every match, stronger for the current one.
+        val paletteAlpha = if (isCurrent) 0xCC else 0x80
+
+        lateinit var dialog: AlertDialog
+        val picker = colorPickerView(input, currentColor) { color ->
+            save(ColorUtils.setAlphaComponent(color, paletteAlpha))
+            dialog.dismiss()
+        }
+
+        dialog = showBottomDialog(
             getString(
                 if (isCurrent) R.string.current_search_color
                 else R.string.search_highlight_color
             ),
-            wrapInPadding(input),
+            picker,
             getString(R.string.save)
         ) {
             try {
-                val color = Color.parseColor(input.text.toString().trim())
-
-                if (isCurrent) {
-                    // Saving the shown color unchanged keeps it following the highlight color.
-                    if (color != noteManager.searchCurrentHighlightColor) {
-                        noteManager.searchCurrentHighlightColor = color
-                    }
-                } else {
-                    noteManager.searchHighlightColor = color
-                }
-
-                if (searchBar.visibility == View.VISIBLE && currentSearchQuery.isNotEmpty()) {
-                    // Redraw every highlight in the new colors.
-                    clearSearchHighlights()
-                    highlightCurrentMatch()
-                }
+                save(Color.parseColor(input.text.toString().trim()))
             } catch (e: Exception) {
                 toast("Invalid color format")
             }
         }
+    }
+
+    /**
+     * A palette of swatches above the hex [input]. Tapping a swatch calls [onPick] with that
+     * color (opaque); the swatch matching [selected] has a ring.
+     */
+    private fun colorPickerView(input: EditText, selected: Int, onPick: (Int) -> Unit): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(4))
+        }
+
+        val selectedRgb = 0xFFFFFF and selected
+
+        for (rowColors in COLOR_PALETTE.toList().chunked(PALETTE_COLUMNS)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+            for (color in rowColors) {
+                val isSelected = (0xFFFFFF and color) == selectedRgb
+
+                val swatch = View(this).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(color)
+                        if (isSelected) {
+                            setStroke(dp(3), ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                        } else {
+                            setStroke(dp(1), ContextCompat.getColor(this@MainActivity, R.color.outline))
+                        }
+                    }
+                    contentDescription = String.format("#%06X", 0xFFFFFF and color)
+                    setOnClickListener { onPick(color) }
+                }
+
+                val cell = android.widget.FrameLayout(this).apply {
+                    addView(swatch, android.widget.FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
+                }
+                row.addView(cell, LinearLayout.LayoutParams(0, dp(46), 1f))
+            }
+
+            root.addView(row)
+        }
+
+        root.addView(
+            input,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+                marginStart = dp(4)
+                marginEnd = dp(4)
+            }
+        )
+
+        return root
     }
 
     // ===== APPLY SETTINGS =====
