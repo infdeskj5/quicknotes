@@ -34,6 +34,8 @@ class NoteManager(
         private const val KEY_SEARCH_CURRENT_HIGHLIGHT = "search_current_highlight"
         private const val KEY_SHOW_KEYBOARD_ON_OPEN = "show_keyboard_on_open_note"
         private const val KEY_SHOW_NOTE_TITLE = "show_note_title"
+        private const val KEY_NOTES_SORT = "notes_sort"
+        private const val KEY_NOTE_CREATED = "note_created"
 
         private const val KEY_LAST_NOTE_ID = "last_note_id"
         private const val KEY_SLOT_SCROLL_X = "slot_scroll_x"
@@ -83,6 +85,11 @@ class NoteManager(
     var showNoteTitle: Boolean
         get() = prefs.getBoolean(KEY_SHOW_NOTE_TITLE, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_NOTE_TITLE, value).apply()
+
+    /** Order of the Notes menu: the name of a sort option (see MainActivity.NotesSort). */
+    var notesSort: String?
+        get() = prefs.getString(KEY_NOTES_SORT, null)
+        set(value) = prefs.edit().putString(KEY_NOTES_SORT, value).apply()
 
     var topInsetPercent: Int
         get() = prefs.getInt(KEY_TOP_INSET_PERCENT, 45)
@@ -186,12 +193,67 @@ class NoteManager(
         return success
     }
 
-    suspend fun createNote(name: String): Note? = activeRepository.createNote(name)
+    suspend fun createNote(name: String): Note? {
+        val note = activeRepository.createNote(name) ?: return null
+        updateCreatedTimes { it[note.id] = System.currentTimeMillis() }
+        return note
+    }
 
-    suspend fun deleteNote(note: Note): Boolean = activeRepository.deleteNote(note)
+    suspend fun deleteNote(note: Note): Boolean {
+        val deleted = activeRepository.deleteNote(note)
+        if (deleted) updateCreatedTimes { it.remove(note.id) }
+        return deleted
+    }
 
-    suspend fun renameNote(note: Note, newName: String): Boolean =
-        activeRepository.renameNote(note, newName)
+    suspend fun renameNote(note: Note, newName: String): Boolean {
+        val oldId = note.id
+        val renamed = activeRepository.renameNote(note, newName)
+        if (renamed && oldId != note.id) {
+            updateCreatedTimes { times -> times.remove(oldId)?.let { times[note.id] = it } }
+        }
+        return renamed
+    }
+
+    // ===== CREATION TIMES =====
+    // Android doesn't keep a creation date for these files, so the app records one: the
+    // moment it creates a note, or for notes made elsewhere the modification time when the
+    // app first lists them.
+
+    /** Recorded creation times by note id. A note without one counts its modification time. */
+    fun createdTimes(): Map<String, Long> = loadCreatedTimes()
+
+    /** Records a creation time for the [notes] that don't have one yet. */
+    fun rememberCreatedTimes(notes: List<Note>) {
+        val times = loadCreatedTimes()
+        val missing = notes.filter { it.id !in times }
+        if (missing.isEmpty()) return
+
+        missing.forEach { times[it.id] = it.lastModified }
+        saveCreatedTimes(times)
+    }
+
+    private fun updateCreatedTimes(change: (MutableMap<String, Long>) -> Unit) {
+        val times = loadCreatedTimes()
+        change(times)
+        saveCreatedTimes(times)
+    }
+
+    private fun loadCreatedTimes(): MutableMap<String, Long> {
+        val times = mutableMapOf<String, Long>()
+        val json = prefs.getString(KEY_NOTE_CREATED, null) ?: return times
+
+        try {
+            val obj = org.json.JSONObject(json)
+            obj.keys().forEach { key -> times[key] = obj.getLong(key) }
+        } catch (_: Exception) {
+        }
+
+        return times
+    }
+
+    private fun saveCreatedTimes(times: Map<String, Long>) {
+        prefs.edit().putString(KEY_NOTE_CREATED, org.json.JSONObject(times).toString()).apply()
+    }
 
     suspend fun syncNotes(): SyncResult = withContext(Dispatchers.IO) {
         val localNotes = localRepo.listNotes()
